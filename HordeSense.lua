@@ -40,11 +40,13 @@ local DEFAULTS = {
 
 local db
 local shakeOn = false
+local shaken = false     -- the number is currently off its spot from a shake
 local labelFont
 local flashAt, popAt, lastAlive = -10, -10, 0
 local animRows = {}  -- every list row, for the fade-in and low-health pulse
 local threatR, threatG, threatB  -- colour of the number while Horde are near
 local labelX = 28  -- where the number starts inside the counter
+local placedX = labelX  -- where the number was last put
 local ThreatColor
 local RunTest, OpenSettings, RunDebug
 local seen = {}         -- guid -> { name, last, unit (nameplate token or nil), fake }
@@ -291,12 +293,26 @@ end
 local function Hex(r, g, b)
     return ("|cff%02x%02x%02x"):format(math.floor(r * 255 + 0.5), math.floor(g * 255 + 0.5), math.floor(b * 255 + 0.5))
 end
+-- Colour strings are rebuilt a lot (every row, every update), so keep them:
+-- per colour table (class colours never change) and per level (the level
+-- colours change only when you level up, which clears the cache).
+local HEX_RED, HEX_WHITE = Hex(1, 0.1, 0.1), Hex(1, 1, 1)
+local colorHex = setmetatable({}, { __mode = "k" })
+local function ColorHex(c)
+    local h = colorHex[c]
+    if not h then h = Hex(c.r, c.g, c.b) colorHex[c] = h end
+    return h
+end
+local levelHex = {}
 local function LevelHex(level)
-    if not Usable(level) or level <= 0 then return Hex(1, 0.1, 0.1) end
+    if not Usable(level) or level <= 0 then return HEX_RED end
+    local h = levelHex[level]
+    if h then return h end
     local f = GetCreatureDifficultyColor or GetQuestDifficultyColor
     local ok, c = pcall(f or error, level)
-    if ok and c then return Hex(c.r, c.g, c.b) end
-    return Hex(1, 1, 1)
+    h = (ok and c) and Hex(c.r, c.g, c.b) or HEX_WHITE
+    levelHex[level] = h
+    return h
 end
 local function LevelText(level)
     return (Usable(level) and level > 0) and tostring(level) or "??"
@@ -348,6 +364,9 @@ local CLASS_ICONS = "Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASS
 local function MakeRow(r)
     animRows[#animRows + 1] = r
     r.fadeAt, r.fadeOutAt, r.lowPulse, r.slide = false, false, false, 0
+    -- secure buttons stay protected for life; check once, not every frame
+    r.protected = r.IsProtected and r:IsProtected() or false
+    r.alpha, r.pulsing = 1, false
     if r.HasScript and r:HasScript("PostClick") then r:HookScript("PostClick", ClickReport) end
     r.bg = r:CreateTexture(nil, "BACKGROUND")
     r.bg:SetAllPoints()
@@ -378,7 +397,20 @@ end
 
 local SKULL = "|TInterface\\TargetingFrame\\UI-TargetingFrame-Skull:12:12|t"
 local function StyleRow(r, count, level, name, color, classTag, pct, enemy, dead)
-    local coords = Usable(classTag) and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[classTag]
+    -- Rows are re-styled on every update; most of the time nothing about
+    -- them changed, so compare with what the row already shows and stop.
+    if not Usable(level) then level = nil end
+    if not Usable(classTag) then classTag = nil end
+    dead, enemy = dead and true or false, enemy and true or false
+    local fillW = pct and math.floor(ROW_W * pct + 0.5) or -1
+    r.lowPulse = (not dead) and pct and pct < 0.25
+    if r.sName == name and r.sLevel == level and r.sColor == color and r.sClass == classTag
+        and r.sFill == fillW and r.sEnemy == enemy and r.sDead == dead and r.sCount == count then
+        return
+    end
+    r.sName, r.sLevel, r.sColor, r.sClass = name, level, color, classTag
+    r.sFill, r.sEnemy, r.sDead, r.sCount = fillW, enemy, dead, count
+    local coords = classTag and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[classTag]
     if coords then
         r.cls:SetTexture(CLASS_ICONS)
         r.cls:SetTexCoord(coords[1], coords[2], coords[3], coords[4])
@@ -386,7 +418,7 @@ local function StyleRow(r, count, level, name, color, classTag, pct, enemy, dead
     else
         r.cls:SetAlpha(0)
     end
-    local hex = color and Hex(color.r, color.g, color.b) or "|cffffffff"
+    local hex = color and ColorHex(color) or "|cffffffff"
     if dead then hex = "|cff777777" end
     r.cls:SetDesaturated(dead and true or false)
     r.text:SetWidth(0)
@@ -395,7 +427,6 @@ local function StyleRow(r, count, level, name, color, classTag, pct, enemy, dead
     r.badge:SetShown(count > 0)
     r.badgeText:SetText(count > 0 and count or "")
     r.right:SetText(dead and SKULL or (LevelHex(level) .. LevelText(level) .. "|r"))
-    r.lowPulse = (not dead) and pct and pct < 0.25
     if dead then
         r.fill:SetWidth(1)
         r.fill:SetColorTexture(0, 0, 0, 0)
@@ -766,7 +797,10 @@ local function UpdateBar()
             + (far > 0 and (guildLabel:GetStringWidth() + 4) or 0)
         labelX = math.max(4, (barW - content) / 2)
     end
-    if not shakeOn then label:SetPoint("LEFT", bar, "LEFT", labelX, 0) end
+    if not shaken and labelX ~= placedX then
+        placedX = labelX
+        label:SetPoint("LEFT", bar, "LEFT", labelX, 0)
+    end
 end
 
 local shakeT = 0
@@ -802,31 +836,38 @@ HS:SetScript("OnUpdate", function(_, elapsed)
         popping = false
         if labelFont and labelFont[1] then pcall(label.SetFont, label, labelFont[1], labelFont[2], labelFont[3]) end
     end
-    -- rows fade in, and low-health rows pulse
+    -- rows fade in, and low-health rows pulse (only touching a row when
+    -- something about it actually changes)
     local pulse = 0.5 + 0.5 * math.sin(now * 12)
-    for _, r in ipairs(animRows) do
+    local on, pulseOn = db and db.fadeIn, db and db.lowPulse
+    for i = 1, (db and db.enabled) and #animRows or 0 do
+        local r = animRows[i]
         if r:IsShown() then
-            if not r:IsProtected() then
+            if not r.protected then
                 -- fade in over half a second while sliding in from the
                 -- left; fade out over FADE_OUT when the player leaves
                 local a, slide = 1, 0
-                local on = db and db.fadeIn
                 if on and r.fadeOutAt then
                     a = math.max(0, 1 - (now - r.fadeOutAt) / FADE_OUT)
                 elseif on and r.fadeAt and now - r.fadeAt < 0.5 then
                     local k = (now - r.fadeAt) / 0.5
                     a, slide = k, 25 * (1 - k)
                 end
-                r:SetAlpha(a)
+                if a ~= r.alpha then
+                    r.alpha = a
+                    r:SetAlpha(a)
+                end
                 if slide ~= (r.slide or 0) then
                     r.slide = slide
                     r.text:SetPoint("LEFT", r.cls, "RIGHT", 5 - slide, 0)
                 end
             end
-            if r.lowPulse and db and db.lowPulse then
+            if r.lowPulse and pulseOn then
+                r.pulsing = true
                 r.fill:SetAlpha(0.1 + 0.9 * pulse)
                 r.bg:SetColorTexture(1, 0.1, 0.05, 0.35 * pulse)
-            else
+            elseif r.pulsing then
+                r.pulsing = false
                 r.fill:SetAlpha(1)
                 r.bg:SetColorTexture(1, 1, 1, 0.05)
             end
@@ -848,13 +889,16 @@ HS:SetScript("OnUpdate", function(_, elapsed)
     end
     -- shake the number for 1 second out of every 5 at +10
     shakeT = shakeT + elapsed
-    if shakeOn and (GetTime() % 5) < 1 then
+    if shakeOn and (now % 5) < 1 then
         if shakeT > 0.03 then
             shakeT = 0
+            shaken = true
             label:SetPoint("LEFT", bar, "LEFT", labelX + math.random(-4, 4), math.random(-3, 3))
         end
-    elseif shakeT > 0.03 then
-        shakeT = 0
+    elseif shaken then
+        -- put the number back once after a shake
+        shaken = false
+        placedX = labelX
         label:SetPoint("LEFT", bar, "LEFT", labelX, 0)
     end
     acc = acc + elapsed
