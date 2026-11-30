@@ -1063,14 +1063,35 @@ local function SameUnit(a, b)
     return ok and Usable(same) and same
 end
 
+-- scratch tables reused on every update
+local first, shown, order = {}, {}, {}
+local function MostTargetedFirst(a, b)
+    local fa, fb = first[a] or a, first[b] or b
+    if fa ~= fb then
+        if fa.count ~= fb.count then return fa.count > fb.count end
+        return fa.index < fb.index
+    end
+    return a.index < b.index
+end
+local partyIdle = false
+
 local function UpdatePartyButtons()
-    local first = {}
-    local shown = {}
+    wipe(first)
+    wipe(shown)
     for _, b in ipairs(partyButtons) do
         if b:IsShown() then shown[#shown + 1] = b end
     end
+    -- nobody in the group has a hostile target: clear once, then rest
+    if #shown == 0 then
+        if partyIdle then return end
+        partyIdle = not InCombatLockdown()   -- slots can only be reset out of combat
+    else
+        partyIdle = false
+    end
     for _, b in ipairs(shown) do
-        b.count, b.who = 0, {}
+        b.count = 0
+        b.who = b.who or {}
+        wipe(b.who)
         for _, o in ipairs(shown) do
             if SameUnit(b.unit, o.unit) then
                 b.count = b.count + 1
@@ -1100,16 +1121,9 @@ local function UpdatePartyButtons()
     if not InCombatLockdown() then
         -- Most-targeted first, duplicates right after their first row,
         -- then hidden buttons, so every button keeps its own slot.
-        local order = {}
+        wipe(order)
         for _, b in ipairs(shown) do order[#order + 1] = b end
-        table.sort(order, function(a, b)
-            local fa, fb = first[a] or a, first[b] or b
-            if fa ~= fb then
-                if fa.count ~= fb.count then return fa.count > fb.count end
-                return fa.index < fb.index
-            end
-            return a.index < b.index
-        end)
+        table.sort(order, MostTargetedFirst)
         for _, b in ipairs(partyButtons) do
             if not b:IsShown() then order[#order + 1] = b end
         end
@@ -1430,6 +1444,10 @@ HS:SetScript("OnEvent", function(_, event, arg1, ...)
         Safe("mouseover", CheckUnit, "mouseover")
     elseif event == "CHAT_MSG_ADDON" then
         Safe("shared sighting", HS.OnAddonMessage, arg1, ...)
+    elseif event == "PLAYER_LEVEL_UP" then
+        -- level colours are relative to your level: rebuild them
+        wipe(levelHex)
+        for _, r in ipairs(animRows) do r.sName = nil end
     end
 end)
 
@@ -1441,6 +1459,7 @@ HS:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
 HS:RegisterEvent("PLAYER_TARGET_CHANGED")
 HS:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
 HS:RegisterEvent("CHAT_MSG_ADDON")
+HS:RegisterEvent("PLAYER_LEVEL_UP")
 
 ----------------------------------------------------------------------
 -- Guild/group spotting
@@ -1464,12 +1483,30 @@ local function MyPosition()
     return map, x, y
 end
 
+-- Is anyone in my group outside my guild? If not, the guild message
+-- already reaches all of them and a group copy would only be a duplicate.
+local function GroupHasOutsiders()
+    if not UnitIsInMyGuild then return true end
+    local raid = IsInRaid and IsInRaid()
+    for i = 1, raid and 40 or 4 do
+        local u = raid and ("raid" .. i) or ("party" .. i)
+        if UnitExists(u) and not UnitIsUnit(u, "player") then
+            local ok, mine = pcall(UnitIsInMyGuild, u)
+            if not (ok and Usable(mine) and mine) then return true end
+        end
+    end
+    return false
+end
+
 local function Send(msg)
     local send = C_ChatInfo and C_ChatInfo.SendAddonMessage
     if not send then return end
-    if IsInGuild and IsInGuild() then send(PREFIX, msg, "GUILD") end
-    if IsInRaid and IsInRaid() then send(PREFIX, msg, "RAID")
-    elseif IsInGroup and IsInGroup() then send(PREFIX, msg, "PARTY") end
+    local guild = IsInGuild and IsInGuild()
+    if guild then send(PREFIX, msg, "GUILD") end
+    local grouped = IsInGroup and IsInGroup()
+    if grouped and (not guild or GroupHasOutsiders()) then
+        send(PREFIX, msg, (IsInRaid and IsInRaid()) and "RAID" or "PARTY")
+    end
 end
 
 local lastSentNames, lastSentAt = "", 0
@@ -1480,13 +1517,18 @@ local function Broadcast()
         if p.live and p.name ~= "Test Orc" then names[#names + 1] = p.name end
     end
     local now = GetTime()
+    -- sorted, so the same players always give the same text and the
+    -- "has it changed" check below doesn't fire on a reshuffle
+    table.sort(names)
     local joined = table.concat(names, ",")
     if #names == 0 then
         -- tell others once that the area is clear
         if lastSentNames ~= "" then Send("1;" .. db.faction .. ";clear") lastSentNames = "" end
         return
     end
-    -- send when the list changes, and every 4 seconds while it holds
+    -- send when the list changes (at most every 2 seconds), and every 4
+    -- seconds while it holds
+    if now - lastSentAt < 2 then return end
     if joined == lastSentNames and now - lastSentAt < 4 then return end
     local map, x, y = MyPosition()
     if not map then return end
@@ -1495,18 +1537,26 @@ local function Broadcast()
 end
 C_Timer.NewTicker(1, function() Safe("share", Broadcast) end)
 
+local myName
 function HS.OnAddonMessage(prefix, msg, channel, sender)
-    if prefix ~= PREFIX or not db then return end
-    local me = UnitName("player")
+    if prefix ~= PREFIX or not db or not db.showShared then return end
+    if not myName then
+        local n = UnitName("player")
+        myName = Usable(n) and n or nil
+    end
     local short = sender and sender:match("^[^-]+") or sender
-    if not short or short == me then return end
+    if not short or short == myName then return end
+    -- the same message again (a heartbeat, or a guild and group copy):
+    -- just keep the sighting fresh
+    local old = remote[short]
+    if old and old.msg == msg then old.t = GetTime() return end
     local ver, faction, map, x, y, names = strsplit(";", msg)
     if ver ~= "1" or faction ~= db.faction then return end
     if map == "clear" then remote[short] = nil return end
     map, x, y = tonumber(map), tonumber(x), tonumber(y)
     if not (map and x and y and names) then return end
     local list = { strsplit(",", names) }
-    remote[short] = { map = map, x = x, y = y, names = list, t = GetTime() }
+    remote[short] = { map = map, x = x, y = y, names = list, t = GetTime(), msg = msg }
 end
 
 -- Markers on the minimap for shared sightings (placed the way Herbsense
@@ -1558,9 +1608,11 @@ local function Marker(i)
     return m
 end
 
+local markersShown = 0
 local function UpdateMarkers()
     local shown = 0
-    if db and db.enabled and db.showShared and Minimap:IsVisible() then
+    -- nothing shared: no position or map lookups, just hide what's there
+    if db and db.enabled and db.showShared and next(remote) and Minimap:IsVisible() then
         local map, px, py = MyPosition()
         local yd = map and MapYards(map)
         if yd then
@@ -1597,7 +1649,8 @@ local function UpdateMarkers()
             end
         end
     end
-    for i = shown + 1, #markers do markers[i]:Hide() end
+    for i = shown + 1, markersShown do markers[i]:Hide() end
+    markersShown = shown
 end
 
 local markerAcc = 0
