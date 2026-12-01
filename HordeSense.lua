@@ -135,7 +135,7 @@ local function NearbyList()
         end
         if live or e.fake or now - (e.lastTarget or 0) <= GRACE then
             list[#list + 1] = { name = e.name or "?", details = e.details, live = live or e.fake, last = e.last or 0,
-                guid = guid, unit = live and e.unit or nil, dead = live and IsDead(e.unit) or false }
+                guid = guid, unit = live and e.unit or nil, dead = live and IsDead(e.unit) or false, fake = e.fake }
         end
     end
     table.sort(list, ByLiveThenRecent)
@@ -150,12 +150,21 @@ local REMOTE_TTL = 10   -- seconds a shared sighting stays
 
 local function ByNewest(a, b) return a.t > b.t end
 local NO_REMOTE = {}
-local function RemoteList()
+-- Only sightings on my own map count as near (the number, +N and rows);
+-- anyMap also returns the others, for the tooltip. When my map can't be
+-- read (some instances), every sighting counts.
+local function RemoteList(anyMap)
     if not db or not db.showShared or not next(remote) then return NO_REMOTE end
     local now, list = GetTime(), {}
+    local myMap = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+    if not Usable(myMap) then myMap = nil end
     for sender, r in pairs(remote) do
         if now - r.t <= REMOTE_TTL then
-            list[#list + 1] = { sender = sender, map = r.map, x = r.x, y = r.y, names = r.names, stats = r.stats, t = r.t, src = r.src }
+            local here = not myMap or r.map == myMap
+            if here or anyMap then
+                list[#list + 1] = { sender = sender, map = r.map, x = r.x, y = r.y, names = r.names, stats = r.stats,
+                    t = r.t, src = r.src, here = here }
+            end
         else
             remote[sender] = nil
         end
@@ -200,7 +209,8 @@ local function RemoteNames()
     local count, seenName = 0, MyNames()
     for _, r in ipairs(RemoteList()) do
         for _, n in ipairs(r.names) do
-            if not seenName[n] then seenName[n] = true count = count + 1 end
+            local st = r.stats and r.stats[n]
+            if not seenName[n] and not (st and st.hp == 0) then seenName[n] = true count = count + 1 end
         end
     end
     return count
@@ -302,7 +312,7 @@ bar:SetScript("OnClick", function() OpenSettings() end)
 bar:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
     local list = NearbyList()
-    GameTooltip:AddLine(("%s players near you: %d"):format(db.faction, #list), 1, 0.3, 0.3)
+    GameTooltip:AddLine(("%s players near you: %d"):format(db.faction, lastAlive), 1, 0.3, 0.3)
     for _, p in ipairs(list) do
         local d = p.details
         if d then
@@ -319,12 +329,12 @@ bar:SetScript("OnEnter", function(self)
     end
     -- guild/group sightings, leaving out players I can see myself
     local mine, lines = MyNames(), {}
-    for _, r in ipairs(RemoteList()) do
+    for _, r in ipairs(RemoteList(true)) do
         local names = {}
         for _, nm in ipairs(r.names) do if not mine[nm] then names[#names + 1] = HS.SharedLabel(r, nm) end end
         if #names > 0 then
-            lines[#lines + 1] = ("%s  (seen by %s, %s)"):format(table.concat(names, ", "), r.sender,
-                r.src == "P" and "group" or "guild")
+            lines[#lines + 1] = ("%s  (seen by %s, %s%s)"):format(table.concat(names, ", "), r.sender,
+                r.src == "P" and "group" or "guild", r.here and "" or ", another zone: not counted")
         end
     end
     if #lines > 0 then
@@ -539,13 +549,14 @@ end
 -- directly. Used only when HealthPct can't read the numbers.
 function HS.LiveHealth(r, unit, pct, dead)
     if pct or dead or not unit then
-        if r.hp and r.hp:IsShown() then r.hp:Hide() end
+        if r.hp and r.hp:IsShown() then r.hp:Hide() r.fill:Show() end
         return
     end
     if not r.hp then
         r.hp = CreateFrame("StatusBar", nil, r)
         r.hp:SetAllPoints()
-        r.hp:SetFrameLevel(r:GetFrameLevel())
+        -- one level below the row, so the name, icon and level draw on top
+        r.hp:SetFrameLevel(math.max(0, r:GetFrameLevel() - 1))
         r.hp:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
         r.hp:SetStatusBarColor(0.8, 0.2, 0.14, 0.5)
     end
@@ -554,6 +565,8 @@ function HS.LiveHealth(r, unit, pct, dead)
         r.hp:SetValue(UnitHealth(unit))
     end)
     r.hp:SetShown(ok)
+    -- the normal fill would draw full width under it (no number to size it)
+    r.fill:SetShown(not ok)
 end
 local detail = CreateFrame("Frame", nil, bar)
 detail:SetPoint("TOP", bar, "BOTTOM", 0, -3)
@@ -1159,6 +1172,21 @@ for i = 1, 5 do
     partyButtons[i] = b
 end
 
+-- Target rows only show a tooltip, so clicks always go through them to
+-- the world (an invisible row could otherwise eat clicks in combat, when
+-- its mouse can't be switched off). Hover is switched out of combat only.
+function HS.RowMouse(b, on)
+    if b.SetMouseMotionEnabled then
+        if b:IsMouseMotionEnabled() ~= on then b:SetMouseMotionEnabled(on) end
+        if b:IsMouseClickEnabled() then b:SetMouseClickEnabled(false) end
+    elseif b:IsMouseEnabled() ~= on then
+        b:EnableMouse(on)
+    end
+end
+if not InCombatLockdown() then
+    for _, b in ipairs(partyButtons) do HS.RowMouse(b, true) end
+end
+
 local function ApplyPartyDrivers()
     if InCombatLockdown() or not RegisterStateDriver then return end
     for i, b in ipairs(partyButtons) do
@@ -1234,15 +1262,24 @@ local function UpdatePartyButtons()
     wipe(first)
     wipe(shown)
     local fight = InCombatLockdown()
+    -- turned off (in combat the state drivers can't be removed yet): keep
+    -- the rows invisible until they are
+    if not db.enabled or not db.partyTargets or db.boxType == 1 then
+        for _, b in ipairs(partyButtons) do if b:IsShown() then b:SetAlpha(0) end end
+        wipe(targetedGUIDs)
+        wipe(targetedNames)
+        partyRowsShown = 0
+        return
+    end
     for _, b in ipairs(partyButtons) do
         if b:IsShown() then
             b.filtered = not HS.IsHordeOrPet(b.unit)
             if not b.filtered then
                 shown[#shown + 1] = b
-                if not fight and not b:IsMouseEnabled() then b:EnableMouse(true) end
+                if not fight then HS.RowMouse(b, true) end
             else
                 b:SetAlpha(0)
-                if not fight and b:IsMouseEnabled() then b:EnableMouse(false) end
+                if not fight then HS.RowMouse(b, false) end
             end
         end
     end
@@ -1276,7 +1313,7 @@ local function UpdatePartyButtons()
         local c = enemy and Usable(classTag) and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classTag]
         local pct = HealthPct(b.unit)
         StyleRow(b, b.count, level, Usable(name) and name or "?", c,
-            (isPlayer and Usable(classTag)) and classTag or nil, pct, enemy)
+            (Usable(isPlayer) and isPlayer and Usable(classTag)) and classTag or nil, pct, enemy)
         HS.LiveHealth(b, b.unit, pct, false)
         -- the same enemy targeted twice shows once, with a count of 2
         b:SetAlpha(first[b] == b and 1 or 0)
@@ -1554,8 +1591,11 @@ local function CheckUnit(unit, isPlate)
     Alert(guid, Usable(name) and name or "?", isPlate and unit or nil)
     -- details for the tooltip: full name with surname/title, level, race,
     -- class and guild (whatever the game hands out)
+    -- read again while level or class is still unknown (the game can hide
+    -- them, e.g. in combat), keeping whatever was read before
     local e = seen[guid]
-    if e and not e.details then
+    if e and not (e.details and e.details.level and e.details.classTag) then
+        local old = e.details or NO_DETAILS
         local function Get(f, ...)
             if not f then return end
             local ok, a, b, c = pcall(f, ...)
@@ -1567,6 +1607,8 @@ local function CheckUnit(unit, isPlate)
         local class = Get(UnitClass, unit)
         local guild = Get(GetGuildInfo, unit)
         local _, classTag = Get(UnitClass, unit)
+        full, level, race = full or old.full, level or old.level, race or old.race
+        class, guild, classTag = class or old.class, guild or old.guild, classTag or old.classTag
         if full or level or race or class or guild then
             e.details = {
                 full = full, level = level, race = race, class = class, guild = guild,
@@ -1599,7 +1641,7 @@ local function ScanPlates()
             -- nothing more: the counter keeps it fresh through its GUID
             local g = UnitGUID(unit)
             local e = Usable(g) and seen[g]
-            if not (e and e.unit == unit and e.details) then
+            if not (e and e.unit == unit and e.details and e.details.level and e.details.classTag) then
                 Safe("nameplate scan", CheckUnit, unit, true)
             end
         end
@@ -1727,11 +1769,18 @@ local function Send(msg)
     local send = C_ChatInfo and C_ChatInfo.SendAddonMessage
     if not send then return end
     local guild = IsInGuild and IsInGuild()
-    if guild then send(PREFIX, msg, "GUILD") end
-    local grouped = IsInGroup and IsInGroup()
-    if grouped and (not guild or GroupHasOutsiders()) then
-        send(PREFIX, msg, (IsInRaid and IsInRaid()) and "RAID" or "PARTY")
+    if guild then pcall(send, PREFIX, msg, "GUILD") end
+    if not IsInGroup then return end
+    -- a battleground group is an "instance" group: it takes INSTANCE_CHAT,
+    -- not PARTY/RAID (clients without the categories have one group)
+    local HOME, INST = LE_PARTY_CATEGORY_HOME, LE_PARTY_CATEGORY_INSTANCE
+    local home
+    if HOME then home = IsInGroup(HOME) else home = IsInGroup() end
+    if home and (not guild or GroupHasOutsiders()) then
+        local raid = IsInRaid and (HOME and IsInRaid(HOME) or (not HOME and IsInRaid()))
+        pcall(send, PREFIX, msg, raid and "RAID" or "PARTY")
     end
+    if INST and IsInGroup(INST) then pcall(send, PREFIX, msg, "INSTANCE_CHAT") end
 end
 
 local lastSentNames, lastSentAt = "", 0
@@ -1744,7 +1793,8 @@ local function Broadcast()
     if not db or not db.enabled or not db.share then return end
     local players = {}
     for _, p in ipairs(NearbyList()) do
-        if p.live and p.name ~= "Test Orc" then players[#players + 1] = p end
+        -- never share the test players (Test alert) with the guild/group
+        if p.live and not p.fake then players[#players + 1] = p end
     end
     local now = GetTime()
     if #players == 0 then
@@ -1813,6 +1863,8 @@ end)
 local myName
 function HS.OnAddonMessage(prefix, msg, channel, sender)
     if prefix ~= PREFIX or not db or not db.showShared then return end
+    -- only from guild and group: a whisper could be anyone
+    if channel ~= "GUILD" and channel ~= "PARTY" and channel ~= "RAID" and channel ~= "INSTANCE_CHAT" then return end
     if not myName then
         local n = UnitName("player")
         myName = Usable(n) and n or nil
@@ -1851,7 +1903,7 @@ function HS.OnAddonMessage(prefix, msg, channel, sender)
     end
     -- "P" when the sender is in my party/raid, "G" for the rest of the guild
     local inGroup = (UnitInParty and UnitInParty(short)) or (UnitInRaid and UnitInRaid(short))
-    if channel == "PARTY" or channel == "RAID" then inGroup = true end
+    if channel ~= "GUILD" then inGroup = true end
     remote[short] = { map = map, x = x, y = y, names = list, stats = info, t = GetTime(), msg = msg,
         src = inGroup and "P" or "G" }
 end
@@ -1998,6 +2050,7 @@ function HS.RunSharedTest()
     remote["Test Party Member"] = nil
     HS.OnAddonMessage(PREFIX, ("1;%s;%d;%.4f;%.4f;Test Shaman,Test Hunter,Test Warlock;60:45:S,-1:80:H,58:0:L")
         :format(db.faction, map, x, y), "PARTY", "Test Party Member")
+    HS.users["Test Party Member"] = nil   -- not a real HordeSense user
 end
 
 RunDebug = function()
@@ -2271,6 +2324,7 @@ SlashCmdList.HORDESENSE = function(msg)
     local cmd, arg = (msg or ""):lower():match("^(%S*)%s*(.-)$")
     if cmd == "on" or cmd == "off" then
         db.enabled = (cmd == "on")
+        ApplyPartyDrivers()   -- out of combat now, or when combat ends
         Print(db.enabled and "enabled" or "disabled")
     elseif cmd == "chat" then
         db.chat = not db.chat
