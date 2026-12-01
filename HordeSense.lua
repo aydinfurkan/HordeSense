@@ -1829,6 +1829,20 @@ RunTest = function()
     end
 end
 
+-- A fake sighting from a guild/group member: an orange "+3", their rows
+-- and a minimap marker a little north of you, for about 10 seconds.
+-- It goes through the same code as a real message.
+function HS.RunSharedTest()
+    if not db.showShared then Print("turn on showing guild/group sightings first") end
+    local map, x, y = MyPosition()
+    if not map then map, x, y = 0, 0.5, 0.5 end
+    local yd = MapYards(map)
+    if yd then y = math.max(0, y - 25 / yd[2]) end   -- about 25 yards north
+    remote["Test Party Member"] = nil
+    HS.OnAddonMessage(PREFIX, ("1;%s;%d;%.4f;%.4f;Test Shaman,Test Hunter,Test Warlock;60:45,-1:80,58:0")
+        :format(db.faction, map, x, y), "PARTY", "Test Party Member")
+end
+
 RunDebug = function()
     Safe("debug", function()
         local plates = 0
@@ -2035,6 +2049,7 @@ AddCheck("breathe", "Breathing background in the number's colour", function(v) d
 
 Y = Y - 14
 local testButton = Button("Test alert", 140, subtitle, 0, Y, function() RunTest() end)
+Button("Test party sighting", 140, subtitle, 300, Y, function() HS.RunSharedTest() end)
 
 Button("Reset position", 140, subtitle, 150, Y, function()
     if InCombatLockdown() then return end
@@ -2108,6 +2123,8 @@ SlashCmdList.HORDESENSE = function(msg)
         db.faction = arg == "horde" and "Horde" or "Alliance"
         wipe(seen)
         Print("now counting " .. db.faction .. " players")
+    elseif cmd == "test" and arg == "party" then
+        HS.RunSharedTest()
     elseif cmd == "test" then
         RunTest()
     elseif cmd == "debug" then
@@ -2118,7 +2135,7 @@ SlashCmdList.HORDESENSE = function(msg)
     elseif cmd == "config" or cmd == "options" then
         OpenSettings()
     else
-        Print("/hs on | off | sound | chat | test | config | debug | faction horde or alliance")
+        Print("/hs on | off | sound | chat | test | test party | config | debug | faction horde or alliance")
         Print(("status: %s, sound %s, counting %s"):format(
             db.enabled and "on" or "off", db.sound and "on" or "off", db.faction))
     end
