@@ -1099,6 +1099,18 @@ function HS.IsHordeOrPet(unit)   -- on HS: the file is at Lua's 200-local limit
     return not Usable(pc) or pc
 end
 
+-- Hide a non-Horde row the moment it appears or its target changes,
+-- instead of waiting for the next update (which showed mobs briefly).
+function HS.FilterRow(b)
+    if not b:IsShown() then return end
+    b.filtered = not HS.IsHordeOrPet(b.unit)
+    if b.filtered then b:SetAlpha(0) end
+end
+function HS.FilterRows()
+    for _, b in ipairs(partyButtons) do HS.FilterRow(b) end
+end
+for _, b in ipairs(partyButtons) do b:HookScript("OnShow", HS.FilterRow) end
+
 local function UpdatePartyButtons()
     wipe(first)
     wipe(shown)
@@ -1519,7 +1531,10 @@ HS:SetScript("OnEvent", function(_, event, arg1, ...)
         local e = g and seen[g]
         if e and e.unit == arg1 then e.unit = nil end
     elseif event == "PLAYER_TARGET_CHANGED" then
+        Safe("target rows", HS.FilterRows)
         Safe("target", CheckUnit, "target")
+    elseif event == "UNIT_TARGET" then
+        Safe("target rows", HS.FilterRows)
     elseif event == "UPDATE_MOUSEOVER_UNIT" then
         Safe("mouseover", CheckUnit, "mouseover")
     elseif event == "CHAT_MSG_ADDON" then
@@ -1537,6 +1552,7 @@ HS:RegisterEvent("PLAYER_REGEN_ENABLED")
 HS:RegisterEvent("NAME_PLATE_UNIT_ADDED")
 HS:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
 HS:RegisterEvent("PLAYER_TARGET_CHANGED")
+HS:RegisterEvent("UNIT_TARGET")
 HS:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
 HS:RegisterEvent("CHAT_MSG_ADDON")
 HS:RegisterEvent("PLAYER_LEVEL_UP")
