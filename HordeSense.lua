@@ -162,6 +162,11 @@ end
 -- "Name (60, 85%)" for a shared sighting, with whatever the sender knew.
 -- On HS, not a local: the file is at Lua's 200-local limit.
 HS.SHARED_COLOR = { r = 1, g = 0.6, b = 0.2 }
+-- one letter per class in shared sightings, to stay under 255 bytes
+HS.CLASS_CODE = { WARRIOR = "W", PALADIN = "P", HUNTER = "H", ROGUE = "R", PRIEST = "I",
+    SHAMAN = "S", MAGE = "M", WARLOCK = "L", DRUID = "D", DEATHKNIGHT = "K", MONK = "O", DEMONHUNTER = "E", EVOKER = "V" }
+HS.CLASS_OF = {}
+for tag, c in pairs(HS.CLASS_CODE) do HS.CLASS_OF[c] = tag end
 
 function HS.SharedLabel(r, name)
     local st = r.stats and r.stats[name]
@@ -752,7 +757,7 @@ local function LayoutRoster(list)
                 mine[nm] = true
                 local st = sr.stats and sr.stats[nm] or NO_DETAILS
                 extra[#extra + 1] = { name = nm, shared = true,
-                    details = { level = st.level, color = HS.SHARED_COLOR },
+                    details = { level = st.level, color = HS.SHARED_COLOR, classTag = st.classTag },
                     hp = st.hp and st.hp / 100, dead = st.hp == 0 }
             end
         end
@@ -1658,7 +1663,8 @@ end
 local lastSentNames, lastSentAt = "", 0
 -- Message: 1;faction;map;x;y;names;stats
 -- names is "A,B,C"; stats (added later, older clients ignore it) is
--- "level:health%" per name in the same order, e.g. "60:85,58:", an empty
+-- "level:health%:class" per name in the same order, e.g. "60:85:W,58::",
+-- class as one letter (HS.CLASS_CODE), an empty
 -- part when unknown, level -1 for "??" and health 0 for dead.
 local function Broadcast()
     if not db or not db.enabled or not db.share then return end
@@ -1682,8 +1688,10 @@ local function Broadcast()
     for _, p in ipairs(players) do
         local lv = p.details and p.details.level
         local hp = p.dead and 0 or HealthPct(p.unit)
+        local ct = p.details and p.details.classTag
         local st = ((Usable(lv) and lv) and tostring(lv) or "") .. ":" ..
-            (hp and tostring(math.floor(hp * 100 + 0.5)) or "")
+            (hp and tostring(math.floor(hp * 100 + 0.5)) or "") .. ":" ..
+            (ct and HS.CLASS_CODE[ct] or "")
         -- addon messages are capped at 255 bytes
         if size + #p.name + #st + 2 > 255 then break end
         size = size + #p.name + #st + 2
@@ -1762,9 +1770,9 @@ function HS.OnAddonMessage(prefix, msg, channel, sender)
         info = {}
         local parts = { strsplit(",", stats) }
         for i, nm in ipairs(list) do
-            local lv, hp = (parts[i] or ""):match("^(-?%d*):(%d*)$")
-            lv, hp = tonumber(lv), tonumber(hp)
-            if lv or hp then info[nm] = { level = lv, hp = hp } end
+            local lv, hp, cl = (parts[i] or ""):match("^(-?%d*):(%d*):?(%a*)$")
+            lv, hp, cl = tonumber(lv), tonumber(hp), HS.CLASS_OF[cl or ""]
+            if lv or hp or cl then info[nm] = { level = lv, hp = hp, classTag = cl } end
         end
     end
     remote[short] = { map = map, x = x, y = y, names = list, stats = info, t = GetTime(), msg = msg }
@@ -1910,7 +1918,7 @@ function HS.RunSharedTest()
     local yd = MapYards(map)
     if yd then y = math.max(0, y - 25 / yd[2]) end   -- about 25 yards north
     remote["Test Party Member"] = nil
-    HS.OnAddonMessage(PREFIX, ("1;%s;%d;%.4f;%.4f;Test Shaman,Test Hunter,Test Warlock;60:45,-1:80,58:0")
+    HS.OnAddonMessage(PREFIX, ("1;%s;%d;%.4f;%.4f;Test Shaman,Test Hunter,Test Warlock;60:45:S,-1:80:H,58:0:L")
         :format(db.faction, map, x, y), "PARTY", "Test Party Member")
 end
 
