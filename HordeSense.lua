@@ -150,7 +150,7 @@ local function RemoteList()
     local now, list = GetTime(), {}
     for sender, r in pairs(remote) do
         if now - r.t <= REMOTE_TTL then
-            list[#list + 1] = { sender = sender, map = r.map, x = r.x, y = r.y, names = r.names, stats = r.stats, t = r.t }
+            list[#list + 1] = { sender = sender, map = r.map, x = r.x, y = r.y, names = r.names, stats = r.stats, t = r.t, src = r.src }
         else
             remote[sender] = nil
         end
@@ -317,7 +317,10 @@ bar:SetScript("OnEnter", function(self)
     for _, r in ipairs(RemoteList()) do
         local names = {}
         for _, nm in ipairs(r.names) do if not mine[nm] then names[#names + 1] = HS.SharedLabel(r, nm) end end
-        if #names > 0 then lines[#lines + 1] = ("%s  (seen by %s)"):format(table.concat(names, ", "), r.sender) end
+        if #names > 0 then
+            lines[#lines + 1] = ("%s  (seen by %s, %s)"):format(table.concat(names, ", "), r.sender,
+                r.src == "P" and "group" or "guild")
+        end
     end
     if #lines > 0 then
         GameTooltip:AddLine(" ")
@@ -459,6 +462,17 @@ local function MakeRow(r)
     r.right = r:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     r.right:SetPoint("RIGHT", -6, 0)
     r.right:SetJustifyH("RIGHT")
+    -- "P"/"G" tag on rows that come from a party or guild member
+    r.src = r:CreateTexture(nil, "OVERLAY")
+    r.src:SetSize(14, 14)
+    r.src:SetPoint("RIGHT", r.right, "LEFT", -5, 0)
+    r.src:SetColorTexture(1, 0.6, 0.2, 1)
+    Round(r, r.src)
+    r.srcText = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.srcText:SetPoint("CENTER", r.src, "CENTER", 0, 0)
+    r.srcText:SetTextColor(0, 0, 0)
+    r.src:Hide()
+    r.srcText:Hide()
 end
 
 local SKULL = "|TInterface\\TargetingFrame\\UI-TargetingFrame-Skull:12:12|t"
@@ -694,6 +708,12 @@ local function LayoutRoster(list)
         r.fadeOutAt = p.leavingAt or false
         r.fadeAt = (not p.leavingAt) and appearAt[p.name] or false
         StyleRow(r, 0, d.level, p.name, d.color, d.classTag, p.unit and HealthPct(p.unit) or p.hp, true, p.dead)
+        if r.src and r.srcShown ~= (p.src or false) then
+            r.srcShown = p.src or false
+            r.src:SetShown(p.src and true or false)
+            r.srcText:SetShown(p.src and true or false)
+            r.srcText:SetText(p.src or "")
+        end
     end
 
     wipe(extra)
@@ -756,7 +776,7 @@ local function LayoutRoster(list)
             if not mine[nm] then
                 mine[nm] = true
                 local st = sr.stats and sr.stats[nm] or NO_DETAILS
-                extra[#extra + 1] = { name = nm, shared = true,
+                extra[#extra + 1] = { name = nm, shared = true, src = sr.src,
                     details = { level = st.level, color = HS.SHARED_COLOR, classTag = st.classTag },
                     hp = st.hp and st.hp / 100, dead = st.hp == 0 }
             end
@@ -1775,7 +1795,11 @@ function HS.OnAddonMessage(prefix, msg, channel, sender)
             if lv or hp or cl then info[nm] = { level = lv, hp = hp, classTag = cl } end
         end
     end
-    remote[short] = { map = map, x = x, y = y, names = list, stats = info, t = GetTime(), msg = msg }
+    -- "P" when the sender is in my party/raid, "G" for the rest of the guild
+    local inGroup = (UnitInParty and UnitInParty(short)) or (UnitInRaid and UnitInRaid(short))
+    if channel == "PARTY" or channel == "RAID" then inGroup = true end
+    remote[short] = { map = map, x = x, y = y, names = list, stats = info, t = GetTime(), msg = msg,
+        src = inGroup and "P" or "G" }
 end
 
 -- Markers on the minimap for shared sightings (placed the way Herbsense
