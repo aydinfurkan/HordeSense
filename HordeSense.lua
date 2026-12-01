@@ -998,7 +998,8 @@ end
 -- Party members' targets: one click-to-target button per party member.
 -- Targeting needs Blizzard's secure buttons. Their setup can only change
 -- out of combat, but they work in combat, and a state driver shows each
--- one only while that party member has a hostile target.
+-- one only while that party member has a hostile target (rows for
+-- anything but Horde players and their pets are kept invisible).
 ----------------------------------------------------------------------
 partyFrame = CreateFrame("Frame", "HordeSensePartyTargets", UIParent)
 partyFrame:SetSize(180, 5 * 20)
@@ -1031,7 +1032,7 @@ for i = 1, 5 do
     hl:SetAllPoints()
     hl:SetColorTexture(1, 1, 1, 0.15)
     b:SetScript("OnEnter", function(self)
-        if not self.who then return end
+        if not self.who or self.filtered then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:AddLine("Targeted by: " .. table.concat(self.who, ", "), 1, 0.82, 0)
         GameTooltip:Show()
@@ -1075,11 +1076,35 @@ local function MostTargetedFirst(a, b)
 end
 local partyIdle = false
 
+-- Only Horde players and their pets belong in the list. The state driver
+-- shows a row for any hostile target (mobs too) and can't tell players
+-- apart, so other rows are made invisible here and moved to the end.
+-- When the game hides a value, the row is not shown.
+local function IsHordeOrPet(unit)
+    local faction = UnitFactionGroup(unit)
+    if not Usable(faction) or faction ~= db.faction then return false end
+    local pc = UnitPlayerControlled(unit)
+    return not Usable(pc) or pc
+end
+
+local wanted = {}
 local function UpdatePartyButtons()
     wipe(first)
     wipe(shown)
+    wipe(wanted)
+    local fight = InCombatLockdown()
     for _, b in ipairs(partyButtons) do
-        if b:IsShown() then shown[#shown + 1] = b end
+        if b:IsShown() then
+            b.filtered = not IsHordeOrPet(b.unit)
+            if not b.filtered then
+                shown[#shown + 1] = b
+                wanted[b] = true
+                if not fight and not b:IsMouseEnabled() then b:EnableMouse(true) end
+            else
+                b:SetAlpha(0)
+                if not fight and b:IsMouseEnabled() then b:EnableMouse(false) end
+            end
+        end
     end
     -- nobody in the group has a hostile target: clear once, then rest
     if #shown == 0 then
@@ -1125,7 +1150,7 @@ local function UpdatePartyButtons()
         for _, b in ipairs(shown) do order[#order + 1] = b end
         table.sort(order, MostTargetedFirst)
         for _, b in ipairs(partyButtons) do
-            if not b:IsShown() then order[#order + 1] = b end
+            if not wanted[b] then order[#order + 1] = b end
         end
         -- A duplicate sits on top of its first row (it targets the same
         -- enemy, and is invisible), so there are no gaps.
