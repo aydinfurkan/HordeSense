@@ -162,6 +162,7 @@ end
 -- "Name (60, 85%)" for a shared sighting, with whatever the sender knew.
 -- On HS, not a local: the file is at Lua's 200-local limit.
 HS.SHARED_COLOR = { r = 1, g = 0.6, b = 0.2 }
+
 function HS.SharedLabel(r, name)
     local st = r.stats and r.stats[name]
     if not st then return name end
@@ -193,6 +194,25 @@ local function RemoteNames()
         end
     end
     return count
+end
+
+-- Guild/group sightings that count in the main number: alive (not shared
+-- as dead) and not already in my own count. Those with a known level are
+-- also added to the list the number's colour is picked from.
+function HS.AddShared(list)
+    if not db or not db.showShared or not next(remote) then return 0 end
+    local alive, mine = 0, MyNames()
+    for _, r in ipairs(RemoteList()) do
+        for _, nm in ipairs(r.names) do
+            local st = r.stats and r.stats[nm]
+            if not mine[nm] and not (st and st.hp == 0) then
+                mine[nm] = true
+                alive = alive + 1
+                if st and st.level then list[#list + 1] = { details = { level = st.level } } end
+            end
+        end
+    end
+    return alive
 end
 
 ----------------------------------------------------------------------
@@ -801,6 +821,10 @@ local function UpdateBar()
     local total, far = #list, RemoteNames()
     local n = 0
     for _, p in ipairs(list) do if not p.dead then n = n + 1 end end
+    -- what my guild/group sees counts too ("+N" says how many of them)
+    local threat = {}
+    for i, p in ipairs(list) do threat[i] = p end
+    n = n + HS.AddShared(threat)
     if n > lastAlive then popAt = GetTime() end
     lastAlive = n
     local kind = (db.boxType == 1) and 1 or 3   -- "count and levels" was removed
@@ -814,7 +838,7 @@ local function UpdateBar()
     end
     if n > 0 then
         local r, g, b
-        r, g, b, shakeOn = ThreatColor(list)
+        r, g, b, shakeOn = ThreatColor(threat)
         shakeOn = shakeOn and db.shake
         threatR, threatG, threatB = r, g, b
         label:SetTextColor(r, g, b)
