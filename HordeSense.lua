@@ -140,7 +140,7 @@ end
 ----------------------------------------------------------------------
 -- Sightings shared by guild/group members running HordeSense
 ----------------------------------------------------------------------
-local remote = {}       -- sender -> { map, x, y, names = {...}, t }
+local remote = {}       -- sender -> { map, x, y, names = {...}, stats = { name -> {level, hp} }, t }
 local REMOTE_TTL = 10   -- seconds a shared sighting stays
 
 local function ByNewest(a, b) return a.t > b.t end
@@ -150,13 +150,25 @@ local function RemoteList()
     local now, list = GetTime(), {}
     for sender, r in pairs(remote) do
         if now - r.t <= REMOTE_TTL then
-            list[#list + 1] = { sender = sender, map = r.map, x = r.x, y = r.y, names = r.names, t = r.t }
+            list[#list + 1] = { sender = sender, map = r.map, x = r.x, y = r.y, names = r.names, stats = r.stats, t = r.t }
         else
             remote[sender] = nil
         end
     end
     table.sort(list, ByNewest)
     return list
+end
+
+-- "Name (60, 85%)" for a shared sighting, with whatever the sender knew.
+-- On HS, not a local: the file is at Lua's 200-local limit.
+function HS.SharedLabel(r, name)
+    local st = r.stats and r.stats[name]
+    if not st then return name end
+    local parts = {}
+    if st.level then parts[#parts + 1] = st.level > 0 and tostring(st.level) or "??" end
+    if st.hp then parts[#parts + 1] = st.hp == 0 and "dead" or (st.hp .. "%") end
+    if #parts == 0 then return name end
+    return ("%s (%s)"):format(name, table.concat(parts, ", "))
 end
 
 -- Names I can already see myself: they're in my own count, so they
@@ -278,7 +290,7 @@ bar:SetScript("OnEnter", function(self)
     local mine, lines = MyNames(), {}
     for _, r in ipairs(RemoteList()) do
         local names = {}
-        for _, nm in ipairs(r.names) do if not mine[nm] then names[#names + 1] = nm end end
+        for _, nm in ipairs(r.names) do if not mine[nm] then names[#names + 1] = HS.SharedLabel(r, nm) end end
         if #names > 0 then lines[#lines + 1] = ("%s  (seen by %s)"):format(table.concat(names, ", "), r.sender) end
     end
     if #lines > 0 then
@@ -1578,30 +1590,47 @@ local function Send(msg)
 end
 
 local lastSentNames, lastSentAt = "", 0
+-- Message: 1;faction;map;x;y;names;stats
+-- names is "A,B,C"; stats (added later, older clients ignore it) is
+-- "level:health%" per name in the same order, e.g. "60:85,58:", an empty
+-- part when unknown, level -1 for "??" and health 0 for dead.
 local function Broadcast()
     if not db or not db.enabled or not db.share then return end
-    local names = {}
+    local players = {}
     for _, p in ipairs(NearbyList()) do
-        if p.live and p.name ~= "Test Orc" then names[#names + 1] = p.name end
+        if p.live and p.name ~= "Test Orc" then players[#players + 1] = p end
     end
     local now = GetTime()
-    -- sorted, so the same players always give the same text and the
-    -- "has it changed" check below doesn't fire on a reshuffle
-    table.sort(names)
-    local joined = table.concat(names, ",")
-    if #names == 0 then
+    if #players == 0 then
         -- tell others once that the area is clear
         if lastSentNames ~= "" then Send("1;" .. db.faction .. ";clear") lastSentNames = "" end
         return
     end
-    -- send when the list changes (at most every 2 seconds), and every 4
-    -- seconds while it holds
-    if now - lastSentAt < 2 then return end
-    if joined == lastSentNames and now - lastSentAt < 4 then return end
+    -- sorted, so the same players always give the same text and the
+    -- "has it changed" check below doesn't fire on a reshuffle
+    table.sort(players, function(a, b) return a.name < b.name end)
     local map, x, y = MyPosition()
     if not map then return end
-    Send(("1;%s;%d;%.4f;%.4f;%s"):format(db.faction, map, x, y, joined:sub(1, 200)))
-    lastSentNames, lastSentAt = joined, now
+    local head = ("1;%s;%d;%.4f;%.4f;"):format(db.faction, map, x, y)
+    local names, stats, size = {}, {}, #head + 1
+    for _, p in ipairs(players) do
+        local lv = p.details and p.details.level
+        local hp = p.dead and 0 or HealthPct(p.unit)
+        local st = ((Usable(lv) and lv) and tostring(lv) or "") .. ":" ..
+            (hp and tostring(math.floor(hp * 100 + 0.5)) or "")
+        -- addon messages are capped at 255 bytes
+        if size + #p.name + #st + 2 > 255 then break end
+        size = size + #p.name + #st + 2
+        names[#names + 1] = p.name
+        stats[#stats + 1] = st
+    end
+    local body = table.concat(names, ",") .. ";" .. table.concat(stats, ",")
+    -- send when anything changes (at most every 2 seconds), and every 4
+    -- seconds while it holds
+    if now - lastSentAt < 2 then return end
+    if body == lastSentNames and now - lastSentAt < 4 then return end
+    Send(head .. body)
+    lastSentNames, lastSentAt = body, now
 end
 C_Timer.NewTicker(1, function() Safe("share", Broadcast) end)
 
@@ -1618,13 +1647,24 @@ function HS.OnAddonMessage(prefix, msg, channel, sender)
     -- just keep the sighting fresh
     local old = remote[short]
     if old and old.msg == msg then old.t = GetTime() return end
-    local ver, faction, map, x, y, names = strsplit(";", msg)
+    local ver, faction, map, x, y, names, stats = strsplit(";", msg)
     if ver ~= "1" or faction ~= db.faction then return end
     if map == "clear" then remote[short] = nil return end
     map, x, y = tonumber(map), tonumber(x), tonumber(y)
     if not (map and x and y and names) then return end
     local list = { strsplit(",", names) }
-    remote[short] = { map = map, x = x, y = y, names = list, t = GetTime(), msg = msg }
+    -- level and health per name, from newer senders
+    local info
+    if stats and stats ~= "" then
+        info = {}
+        local parts = { strsplit(",", stats) }
+        for i, nm in ipairs(list) do
+            local lv, hp = (parts[i] or ""):match("^(-?%d*):(%d*)$")
+            lv, hp = tonumber(lv), tonumber(hp)
+            if lv or hp then info[nm] = { level = lv, hp = hp } end
+        end
+    end
+    remote[short] = { map = map, x = x, y = y, names = list, stats = info, t = GetTime(), msg = msg }
 end
 
 -- Markers on the minimap for shared sightings (placed the way Herbsense
@@ -1665,7 +1705,9 @@ local function Marker(i)
         m:SetScript("OnEnter", function(self)
             if not self.info then return end
             GameTooltip:SetOwner(self, "ANCHOR_CURSOR")
-            GameTooltip:AddLine(table.concat(self.info.names, ", "), 1, 0.4, 0.2)
+            local labels = {}
+            for i, nm in ipairs(self.info.names) do labels[i] = HS.SharedLabel(self.info, nm) end
+            GameTooltip:AddLine(table.concat(labels, ", "), 1, 0.4, 0.2)
             GameTooltip:AddLine(("Seen by %s, %ds ago, within about 40 yards of here"):format(
                 self.info.sender, GetTime() - self.info.t), 0.8, 0.8, 0.8, true)
             GameTooltip:Show()
