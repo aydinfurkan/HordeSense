@@ -1080,25 +1080,22 @@ local partyIdle = false
 -- shows a row for any hostile target (mobs too) and can't tell players
 -- apart, so other rows are made invisible here and moved to the end.
 -- When the game hides a value, the row is not shown.
-local function IsHordeOrPet(unit)
+function HS.IsHordeOrPet(unit)   -- on HS: the file is at Lua's 200-local limit
     local faction = UnitFactionGroup(unit)
     if not Usable(faction) or faction ~= db.faction then return false end
     local pc = UnitPlayerControlled(unit)
     return not Usable(pc) or pc
 end
 
-local wanted = {}
 local function UpdatePartyButtons()
     wipe(first)
     wipe(shown)
-    wipe(wanted)
     local fight = InCombatLockdown()
     for _, b in ipairs(partyButtons) do
         if b:IsShown() then
-            b.filtered = not IsHordeOrPet(b.unit)
+            b.filtered = not HS.IsHordeOrPet(b.unit)
             if not b.filtered then
                 shown[#shown + 1] = b
-                wanted[b] = true
                 if not fight and not b:IsMouseEnabled() then b:EnableMouse(true) end
             else
                 b:SetAlpha(0)
@@ -1150,7 +1147,7 @@ local function UpdatePartyButtons()
         for _, b in ipairs(shown) do order[#order + 1] = b end
         table.sort(order, MostTargetedFirst)
         for _, b in ipairs(partyButtons) do
-            if not wanted[b] then order[#order + 1] = b end
+            if not b:IsShown() or b.filtered then order[#order + 1] = b end
         end
         -- A duplicate sits on top of its first row (it targets the same
         -- enemy, and is invisible), so there are no gaps.
