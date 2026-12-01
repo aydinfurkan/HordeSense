@@ -147,6 +147,7 @@ end
 ----------------------------------------------------------------------
 local remote = {}       -- sender -> { map, x, y, names = {...}, stats = { name -> {level, hp} }, t }
 local REMOTE_TTL = 10   -- seconds a shared sighting stays
+HS.mineAt = {}         -- name -> last time I saw them myself
 
 local function ByNewest(a, b) return a.t > b.t end
 local NO_REMOTE = {}
@@ -198,7 +199,27 @@ local function MyNames()
     local mine, now = {}, GetTime()
     for _, e in pairs(seen) do
         if e.unit or e.fake or (e.lastTarget and now - e.lastTarget <= 0.5) then
-            if e.name then mine[e.name] = true end
+            if e.name then mine[e.name] = true HS.mineAt[e.name] = now end
+        end
+    end
+    -- A player I just lost sight of stays "mine" until a group report
+    -- arrives that was sent after that. An older report is the same sighting
+    -- I already had (the sender's next message, within 2-4 seconds, drops or
+    -- confirms them), so it must not pop up as a new orange "P" row.
+    for nm, t in pairs(HS.mineAt) do
+        if not mine[nm] then
+            if now - t > REMOTE_TTL then
+                HS.mineAt[nm] = nil
+            else
+                local fresh = false
+                for _, r in pairs(remote) do
+                    if r.t > t + 0.5 then
+                        for _, n in ipairs(r.names) do if n == nm then fresh = true break end end
+                        if fresh then break end
+                    end
+                end
+                if not fresh then mine[nm] = true end
+            end
         end
     end
     return mine
