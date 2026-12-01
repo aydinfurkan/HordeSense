@@ -529,6 +529,27 @@ local function HealthPct(unit)
         return math.max(0, math.min(1, hp / hpMax))
     end
 end
+-- When the game hides health numbers from addons (secret values, e.g. in
+-- combat), a StatusBar can still show them: it takes the hidden values
+-- directly. Used only when HealthPct can't read the numbers.
+function HS.LiveHealth(r, unit, pct, dead)
+    if pct or dead or not unit then
+        if r.hp and r.hp:IsShown() then r.hp:Hide() end
+        return
+    end
+    if not r.hp then
+        r.hp = CreateFrame("StatusBar", nil, r)
+        r.hp:SetAllPoints()
+        r.hp:SetFrameLevel(r:GetFrameLevel())
+        r.hp:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+        r.hp:SetStatusBarColor(0.8, 0.2, 0.14, 0.5)
+    end
+    local ok = pcall(function()
+        r.hp:SetMinMaxValues(0, UnitHealthMax(unit))
+        r.hp:SetValue(UnitHealth(unit))
+    end)
+    r.hp:SetShown(ok)
+end
 local detail = CreateFrame("Frame", nil, bar)
 detail:SetPoint("TOP", bar, "BOTTOM", 0, -3)
 local detailBg = detail:CreateTexture(nil, "BACKGROUND")
@@ -707,7 +728,9 @@ local function LayoutRoster(list)
         local d = p.details or NO_DETAILS
         r.fadeOutAt = p.leavingAt or false
         r.fadeAt = (not p.leavingAt) and appearAt[p.name] or false
-        StyleRow(r, 0, d.level, p.name, d.color, d.classTag, p.unit and HealthPct(p.unit) or p.hp, true, p.dead)
+        local pct = p.unit and HealthPct(p.unit) or p.hp
+        StyleRow(r, 0, d.level, p.name, d.color, d.classTag, pct, true, p.dead)
+        HS.LiveHealth(r, p.unit, pct, p.dead)
         if r.src and r.srcShown ~= (p.src or false) then
             r.srcShown = p.src or false
             r.src:SetShown(p.src and true or false)
@@ -1246,8 +1269,10 @@ local function UpdatePartyButtons()
         local enemy = Usable(isPlayer) and isPlayer and Usable(faction) and faction == db.faction
         local class, classTag = UnitClass(b.unit)
         local c = enemy and Usable(classTag) and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classTag]
+        local pct = HealthPct(b.unit)
         StyleRow(b, b.count, level, Usable(name) and name or "?", c,
-            (isPlayer and Usable(classTag)) and classTag or nil, HealthPct(b.unit), enemy)
+            (isPlayer and Usable(classTag)) and classTag or nil, pct, enemy)
+        HS.LiveHealth(b, b.unit, pct, false)
         -- the same enemy targeted twice shows once, with a count of 2
         b:SetAlpha(first[b] == b and 1 or 0)
         local g = UnitGUID(b.unit)
