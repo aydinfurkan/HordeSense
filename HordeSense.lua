@@ -121,7 +121,12 @@ local function NearbyList()
         local live = false
         if e.unit then
             local g = Safe("nameplate guid", UnitGUID, e.unit)
-            if Usable(g) and g == guid then
+            -- The GUID can come back hidden (e.g. in combat). Then trust the
+            -- nameplate events: this token still belongs to this player until
+            -- NAME_PLATE_UNIT_REMOVED. Dropping them here made players I see
+            -- myself turn into guild/party sightings.
+            if (Usable(g) and g == guid)
+                or (not Usable(g) and HS.plateOwner[e.unit] == guid and UnitExists(e.unit)) then
                 live = true
                 e.last = now
             else
@@ -1486,7 +1491,8 @@ end
 ----------------------------------------------------------------------
 -- Detection
 ----------------------------------------------------------------------
-local plateOwner = {}   -- nameplate token -> guid, so a removed plate is found at once
+HS.plateOwner = {}   -- nameplate token -> guid, so a removed plate is found at once
+local plateOwner = HS.plateOwner
 local pendingSounds, SOUND_GAP = 0, 0.45
 -- Queued sounds play one after another, SOUND_GAP apart. The timer only
 -- runs while something is queued.
@@ -1521,7 +1527,10 @@ local function Alert(guid, name, unit)
         e = {}
         seen[guid] = e
     end
-    e.name = name or e.name
+    -- keep a real name: a later read can come back hidden ("?"), and then
+    -- the same player shared by the group (with the real name) no longer
+    -- matches mine and shows twice, once as a party sighting
+    if (name and name ~= "?") or not e.name then e.name = name or "?" end
     e.last = now
     if unit then e.unit = unit plateOwner[unit] = guid else e.lastTarget = now end
 
@@ -1607,6 +1616,10 @@ local function ScanPlates()
             if UnitExists(unit) then Safe("party target", CheckUnit, unit) end
         end
     end
+    -- my own target too: it was read only when it changed, so a target
+    -- without a nameplate dropped out after half a second (and then showed
+    -- up as a party sighting when someone in the group could see it)
+    if UnitExists("target") then Safe("target", CheckUnit, "target") end
     if UnitExists("focus") then Safe("focus", CheckUnit, "focus") end
     if UnitExists("targettarget") then Safe("target's target", CheckUnit, "targettarget") end
 end
