@@ -161,6 +161,7 @@ end
 
 -- "Name (60, 85%)" for a shared sighting, with whatever the sender knew.
 -- On HS, not a local: the file is at Lua's 200-local limit.
+HS.SHARED_COLOR = { r = 1, g = 0.6, b = 0.2 }
 function HS.SharedLabel(r, name)
     local st = r.stats and r.stats[name]
     if not st then return name end
@@ -657,7 +658,7 @@ local function LayoutRoster(list)
         local d = p.details or NO_DETAILS
         r.fadeOutAt = p.leavingAt or false
         r.fadeAt = (not p.leavingAt) and appearAt[p.name] or false
-        StyleRow(r, 0, d.level, p.name, d.color, d.classTag, HealthPct(p.unit), true, p.dead)
+        StyleRow(r, 0, d.level, p.name, d.color, d.classTag, p.unit and HealthPct(p.unit) or p.hp, true, p.dead)
     end
 
     wipe(extra)
@@ -709,6 +710,21 @@ local function LayoutRoster(list)
         end
         for _, p in ipairs(rest) do
             if not used[p] then extra[#extra + 1] = p end
+        end
+    end
+
+    -- guild/group sightings ("+N") get a row too, after the ones I see
+    -- myself, with an orange name and whatever level/health was shared
+    local mine = MyNames()
+    for _, sr in ipairs(RemoteList()) do
+        for _, nm in ipairs(sr.names) do
+            if not mine[nm] then
+                mine[nm] = true
+                local st = sr.stats and sr.stats[nm] or NO_DETAILS
+                extra[#extra + 1] = { name = nm, shared = true,
+                    details = { level = st.level, color = HS.SHARED_COLOR },
+                    hp = st.hp and st.hp / 100, dead = st.hp == 0 }
+            end
         end
     end
 
@@ -807,13 +823,13 @@ local function UpdateBar()
 
     for i = 1, #items do items[i]:Hide() end
     -- (the old "count and levels" chips are no longer used)
-    if kind ~= 3 or (total == 0 and not next(leaving)) then
+    if kind ~= 3 or (total == 0 and far == 0 and not next(leaving)) then
         for i = 1, #rows do rows[i]:Hide() end
         HideClickRows()
     end
     if kind == 3 then barW = math.max(barW, ROW_W + 12) end
     local listH = 0
-    if kind > 1 and (total > 0 or next(leaving)) then
+    if kind > 1 and (total > 0 or far > 0 or next(leaving)) then
         local w, h, count
         if kind == 2 then w, h = LayoutLevels(list) else w, h, count = LayoutRoster(list) end
         w = math.max(w, barW)
