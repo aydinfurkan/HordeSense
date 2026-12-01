@@ -299,6 +299,16 @@ bar:SetScript("OnEnter", function(self)
         GameTooltip:AddLine("Spotted by your guild/group:", 1, 0.6, 0.2)
         for _, l in ipairs(lines) do GameTooltip:AddLine(l, 1, 0.85, 0.6, true) end
     end
+    if db.showShared and HS.UserList then
+        local users = HS.UserList()
+        GameTooltip:AddLine(" ")
+        if #users > 0 then
+            GameTooltip:AddLine(("Sharing with you (%d): %s"):format(#users, table.concat(users, ", ")),
+                0.6, 1, 0.6, true)
+        else
+            GameTooltip:AddLine("Nobody in your guild/group is sharing with you yet", 0.6, 0.6, 0.6, true)
+        end
+    end
     GameTooltip:AddLine(" ")
     GameTooltip:AddLine(db.locked and "Right-click: settings" or "Drag to move. Right-click: settings", 0.5, 0.8, 1)
     GameTooltip:Show()
@@ -1666,6 +1676,34 @@ local function Broadcast()
 end
 C_Timer.NewTicker(1, function() Safe("share", Broadcast) end)
 
+-- "hi" every 30 seconds (and on login / group changes), so everyone can
+-- see who in the guild and group runs HordeSense. Older clients skip it.
+HS.users = {}       -- sender -> last heard from
+HS.USER_TTL = 75    -- seconds
+function HS.SayHi()
+    if not db or not db.enabled or not db.share then return end
+    HS.lastHi = GetTime()
+    Send("1;" .. db.faction .. ";hi")
+end
+function HS.UserList()
+    local list, now = {}, GetTime()
+    for name, t in pairs(HS.users) do
+        if now - t <= HS.USER_TTL then list[#list + 1] = name else HS.users[name] = nil end
+    end
+    table.sort(list)
+    return list
+end
+C_Timer.NewTicker(30, function() Safe("hi", HS.SayHi) end)
+HS.hiWatch = CreateFrame("Frame")
+HS.hiWatch:RegisterEvent("PLAYER_ENTERING_WORLD")
+HS.hiWatch:RegisterEvent("GROUP_ROSTER_UPDATE")
+HS.hiWatch:SetScript("OnEvent", function()
+    -- several roster events come at once: one hi, a few seconds later
+    if HS.hiPending then return end
+    HS.hiPending = true
+    C_Timer.After(3, function() HS.hiPending = false Safe("hi", HS.SayHi) end)
+end)
+
 local myName
 function HS.OnAddonMessage(prefix, msg, channel, sender)
     if prefix ~= PREFIX or not db or not db.showShared then return end
@@ -1677,10 +1715,19 @@ function HS.OnAddonMessage(prefix, msg, channel, sender)
     if not short or short == myName then return end
     -- the same message again (a heartbeat, or a guild and group copy):
     -- just keep the sighting fresh
+    local now = GetTime()
     local old = remote[short]
-    if old and old.msg == msg then old.t = GetTime() return end
+    if old and old.msg == msg then old.t = now HS.users[short] = now return end
     local ver, faction, map, x, y, names, stats = strsplit(";", msg)
     if ver ~= "1" or faction ~= db.faction then return end
+    -- anyone who sends us anything runs HordeSense and shares with us
+    local known = HS.users[short] and now - HS.users[short] <= HS.USER_TTL
+    HS.users[short] = now
+    if map == "hi" then
+        -- a newcomer: say hi back (once in a while) so they see us too
+        if not known and now - (HS.lastHi or 0) > 10 then C_Timer.After(1 + math.random() * 3, HS.SayHi) end
+        return
+    end
     if map == "clear" then remote[short] = nil return end
     map, x, y = tonumber(map), tonumber(x), tonumber(y)
     if not (map and x and y and names) then return end
