@@ -2116,6 +2116,15 @@ Dropdown("Counter icon", ICON_CHOICES,
 Dropdown("Background", BG_CHOICES,
     function() return db and (db.background or "dark") end,
     function(v) if db then db.background = v; ApplyBackground(); UpdateBar() end end)
+Button("Reset position", 160, subtitle, 0, Y - 4, function()
+    if InCombatLockdown() then return end
+    db.barPoint = nil
+    db.scale = 1
+    bar:ClearAllPoints()
+    bar:SetPoint("TOP", Minimap, "BOTTOM", 0, -24)
+    ApplyScale()
+end)
+Y = Y - 34
 
 -- Animations
 Header("Animations")
@@ -2126,18 +2135,11 @@ AddCheck("lowPulse", "Pulse a row when that enemy is under 25% health", function
 AddCheck("shake", "Shake the number when an enemy is 10+ levels above you", function(v) db.shake = v end)
 AddCheck("breathe", "Breathing background in the number's colour", function(v) db.breathe = v end)
 
-Y = Y - 14
-local testButton = Button("Test alert", 140, subtitle, 0, Y, function() RunTest() end)
-Button("Test party sighting", 140, subtitle, 300, Y, function() HS.RunSharedTest() end)
-
-Button("Reset position", 140, subtitle, 150, Y, function()
-    if InCombatLockdown() then return end
-    db.barPoint = nil
-    db.scale = 1
-    bar:ClearAllPoints()
-    bar:SetPoint("TOP", Minimap, "BOTTOM", 0, -24)
-    ApplyScale()
-end)
+-- Test: last group on the page
+Header("Test")
+Button("Test alert", 160, subtitle, 0, Y - 4, function() RunTest() end)
+Button("Test party sighting", 160, subtitle, 170, Y - 4, function() HS.RunSharedTest() end)
+Y = Y - 34
 -- tall enough for everything, so the scroll bar reaches the buttons
 panel:SetHeight(-Y + 120)
 
