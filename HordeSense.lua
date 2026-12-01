@@ -1146,9 +1146,19 @@ end
 -- Label and colour can change any time (they are not protected). Order
 -- can only change out of combat: the enemy most of the group is targeting
 -- goes on top. In combat the order stays as it was.
+-- Same enemy? By GUID first (UnitIsUnit can come back hidden, which made
+-- one enemy targeted by three of us show as three rows of "1"), then by
+-- UnitIsUnit, then by name.
 local function SameUnit(a, b)
+    if a == b then return true end
+    local okA, ga = pcall(UnitGUID, a)
+    local okB, gb = pcall(UnitGUID, b)
+    if okA and okB and Usable(ga) and Usable(gb) then return ga == gb end
     local ok, same = pcall(UnitIsUnit, a, b)
-    return ok and Usable(same) and same
+    if ok and Usable(same) then return same end
+    local okN, na = pcall(UnitName, a)
+    local okM, nb = pcall(UnitName, b)
+    return okN and okM and Usable(na) and Usable(nb) and na == nb or false
 end
 
 -- scratch tables reused on every update
@@ -1184,7 +1194,13 @@ end
 function HS.FilterRows()
     for _, b in ipairs(partyButtons) do HS.FilterRow(b) end
 end
-for _, b in ipairs(partyButtons) do b:HookScript("OnShow", HS.FilterRow) end
+-- Checked every frame from a plain frame of our own. (Hooking the secure
+-- buttons' OnShow ran our code inside the game's secure show and caused
+-- errors in combat.)
+HS.filterFrame = CreateFrame("Frame")
+HS.filterFrame:SetScript("OnUpdate", function()
+    if db and db.enabled and db.partyTargets then Safe("target rows", HS.FilterRows) end
+end)
 
 local function UpdatePartyButtons()
     wipe(first)
