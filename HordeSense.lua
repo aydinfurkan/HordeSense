@@ -2596,7 +2596,10 @@ function HS.InitBlacklist()
         if not (IsInGroup and IsInGroup()) then Print("join a party or raid to send your blacklist") return end
         if sending then Print("still sending your blacklist, one moment") return end
         local entries = {}
-        for name, e in pairs(db.blacklist) do entries[#entries + 1] = name .. "~" .. CleanNote(e.note) end
+        for name, e in pairs(db.blacklist) do
+            -- test players (the page's Test button) never go to the group
+            if not e.test then entries[#entries + 1] = name .. "~" .. CleanNote(e.note) end
+        end
         if #entries == 0 then Print("your blacklist is empty") return end
         table.sort(entries)
         local id = tostring(math.random(100000, 999999))
@@ -3115,6 +3118,8 @@ function HS.InitBlacklistPage()
     Btn("Add player", 110, 0, function() HS.BLAskName() end)
     Btn("Send my list to group", 170, 116, function() HS.BLSend() end)
     Btn("Test KOS alert", 120, 292, function() HS.RunKosTest() end)
+    -- sample players to see the page filled in; pressing again removes them
+    Btn("Test list", 70, 416, function() HS.BLTestToggle() end)
     -- destructive: off to the right, away from the others
     Btn("Clear list", 90, 490, function() HS.BLAskClear() end)
 
@@ -3313,8 +3318,15 @@ function HS.InitHistory()
     clear:SetScript("OnClick", function()
         if #db.history > 0 then StaticPopup_Show("HORDESENSE_HIST_CLEAR", #db.history) end
     end)
+    -- sample encounters (two pages) to see the page and its paging;
+    -- pressing again removes them
+    local testB = CreateFrame("Button", nil, hp, "UIPanelButtonTemplate")
+    testB:SetSize(60, 24)
+    testB:SetPoint("LEFT", clear, "RIGHT", 6, 0)
+    testB:SetText("Test")
+    testB:SetScript("OnClick", function() HS.HistTestToggle() end)
     local count = hp:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-    count:SetPoint("LEFT", clear, "RIGHT", 12, 0)
+    count:SetPoint("LEFT", testB, "RIGHT", 10, 0)
     -- paging: newest page first
     local nextB = CreateFrame("Button", nil, hp, "UIPanelButtonTemplate")
     nextB:SetSize(70, 22)
@@ -3457,6 +3469,62 @@ HS.InitHistory()
 
 
 ----------------------------------------------------------------------
+-- Test data for the Blacklist and History pages (/hs test blacklist,
+-- /hs test history, or the pages' Test buttons). Test entries are marked
+-- and a second press removes exactly them, never your real ones.
+----------------------------------------------------------------------
+HS.TEST_PLAYERS = {
+    { "Testgorzak", 60, "Rogue", "ROGUE", "camped me at the Crossroads" },
+    { "Testurka", 58, "Warrior", "WARRIOR", "ganks lowbies in Ashenvale" },
+    { "Testzul", 55, "Shaman", "SHAMAN", "" },
+    { "Testmorg", 60, "Warlock", "WARLOCK", "fears into mobs" },
+    { "Testgrul", 49, "Hunter", "HUNTER", "" },
+}
+HS.TEST_ZONES = { "The Barrens", "Ashenvale", "Stranglethorn Vale", "Hillsbrad Foothills", "Tanaris" }
+
+function HS.BLTestToggle()
+    local had = false
+    for name, e in pairs(db.blacklist) do
+        if e.test then db.blacklist[name] = nil had = true end
+    end
+    if had then
+        Print("test players removed from your blacklist")
+    else
+        local now = time()
+        for i, t in ipairs(HS.TEST_PLAYERS) do
+            if not db.blacklist[t[1]] then
+                db.blacklist[t[1]] = { note = t[5], added = now - i * 86400, count = (6 - i) * 2,
+                    last = (i == 5) and 0 or (now - i * i * 1800), zone = HS.TEST_ZONES[i], test = true }
+            end
+        end
+        Print("5 test players added to your blacklist (press Test list again to remove them)")
+    end
+    if HS.BLRefresh then HS.BLRefresh() end
+    if HS.HistRefresh then HS.HistRefresh() end
+end
+
+function HS.HistTestToggle()
+    local list, kept = db.history, {}
+    for _, h in ipairs(list) do if not h.test then kept[#kept + 1] = h end end
+    if #kept < #list then
+        wipe(list)
+        for i, h in ipairs(kept) do list[i] = h end
+        Print("test encounters removed from your history")
+    else
+        -- 70 encounters over the last two days, oldest first: two pages
+        local now = time()
+        for i = 70, 1, -1 do
+            local t = HS.TEST_PLAYERS[(i % #HS.TEST_PLAYERS) + 1]
+            list[#list + 1] = { name = t[1], t = now - i * 2400, zone = HS.TEST_ZONES[(i % 5) + 1],
+                level = t[2], class = t[3], classTag = t[4], test = true }
+        end
+        while #list > 1000 do table.remove(list, 1) end
+        Print("70 test encounters added to your history (press Test again to remove them)")
+    end
+    if HS.HistRefresh then HS.HistRefresh(true) end
+end
+
+----------------------------------------------------------------------
 -- Slash commands
 ----------------------------------------------------------------------
 SLASH_HORDESENSE1 = "/hordesense"
@@ -3490,6 +3558,10 @@ SlashCmdList.HORDESENSE = function(msg)
         HS.RunTargetedTest()
     elseif cmd == "test" and arg == "kos" then
         HS.RunKosTest()
+    elseif cmd == "test" and (arg == "blacklist" or arg == "bl") then
+        HS.BLTestToggle()
+    elseif cmd == "test" and arg == "history" then
+        HS.HistTestToggle()
     elseif cmd == "test" then
         RunTest()
     elseif cmd == "debug" then
@@ -3502,7 +3574,7 @@ SlashCmdList.HORDESENSE = function(msg)
     elseif cmd == "config" or cmd == "options" then
         OpenSettings()
     else
-        Print("/hs on | off | sound | chat | test | test party | test targeted | test kos | history | config | debug | faction horde or alliance")
+        Print("/hs on | off | sound | chat | test | test party | test targeted | test kos | test blacklist | test history | history | config | debug | faction horde or alliance")
         Print("blacklist: /hs bl | bl add [Name] [note] | bl remove [Name] | bl list | bl send | bl clear")
         Print(("status: %s, sound %s, counting %s"):format(
             db.enabled and "on" or "off", db.sound and "on" or "off", db.faction))

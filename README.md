@@ -60,6 +60,7 @@ Open Options > AddOns > HordeSense (or `/hs config`, or right-click the counter)
 - `/hs test party` shows a fake group sighting
 - `/hs test targeted` shows a fake "targeted by" banner and eye
 - `/hs test kos` shows a fake KOS banner
+- `/hs test blacklist` and `/hs test history` add sample players to those pages (run again to remove them)
 - `/hs history` opens the history page
 - `/hs bl` opens the blacklist page; `/hs bl add [Name] [note]`, `/hs bl remove [Name]`, `/hs bl list`, `/hs bl send`, `/hs bl clear`
 - `/hs faction alliance` (or `horde`) changes which faction to warn about
@@ -74,3 +75,7 @@ Pushing a tag such as `v1.0.0` runs the GitHub Action in `.github/workflows/rele
 
 1. The CurseForge project ID in `HordeSense.toc` (`## X-Curse-Project-ID`, currently 1842025).
 2. A CurseForge API token saved as the `CF_API_KEY` repository secret (never commit it).
+
+## Tests
+
+`tests/` holds a smoke test that loads the addon in Lua 5.1 against a stubbed game API and checks the blacklist, KOS alerts, list sharing, history and settings. Run it with `pip install lupa` and then `python3 tests/run.py`. The folder is left out of the packaged addon.
