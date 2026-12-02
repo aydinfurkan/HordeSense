@@ -309,9 +309,9 @@ HS.eyeText = bar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 HS.eyeText:SetPoint("RIGHT", bar, "RIGHT", -6, 0)
 HS.eyeText:SetTextColor(1, 0.25, 0.2)
 HS.eyeIcon = bar:CreateTexture(nil, "OVERLAY")
-HS.eyeIcon:SetSize(14, 14)
-HS.eyeIcon:SetTexture("Interface\\Icons\\Ability_EyeOfTheOwl")
-HS.eyeIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+HS.eyeIcon:SetSize(20, 14)
+HS.eyeIcon:SetTexture("Interface\\AddOns\\HordeSense\\Eye")
+HS.eyeIcon:SetTexCoord(0.02, 0.98, 0.14, 0.84)
 HS.eyeIcon:SetPoint("RIGHT", HS.eyeText, "LEFT", -2, 0)
 HS.eyeIcon:Hide()
 HS.eyeText:Hide()
@@ -328,7 +328,7 @@ function HS.EyeLayout()
         HS.eyeText:SetShown(n > 0)
     end
     if n == 0 then return 0 end
-    return HS.eyeText:GetStringWidth() + 14 + 2 + 8
+    return HS.eyeText:GetStringWidth() + 20 + 2 + 8
 end
 
 -- Keep the counter anchored by its top centre, so it grows evenly and the
@@ -539,6 +539,24 @@ local function MakeRow(r)
     r.srcText:SetTextColor(0, 0, 0)
     r.src:Hide()
     r.srcText:Hide()
+    -- eye after the name: this player is targeting me
+    r.eye = r:CreateTexture(nil, "OVERLAY")
+    r.eye:SetSize(17, 12)
+    r.eye:SetTexture("Interface\\AddOns\\HordeSense\\Eye")
+    r.eye:SetTexCoord(0.02, 0.98, 0.14, 0.84)
+    r.eye:Hide()
+end
+
+-- Show the row's eye when that player targets me, placed after the name
+-- (or after the red group badge). Only touches the row when that changes.
+function HS.RowEye(r, guid)
+    local on = (db.targetEye and guid and HS.IsTargetingMe and HS.IsTargetingMe(guid)) and true or false
+    local anchor = r.badge:IsShown() and r.badge or r.text
+    if on == r.eyeOn and anchor == r.eyeAnchor then return end
+    r.eyeOn, r.eyeAnchor = on, anchor
+    r.eye:ClearAllPoints()
+    r.eye:SetPoint("LEFT", anchor, "RIGHT", 4, 0)
+    r.eye:SetShown(on)
 end
 
 local SKULL = "|TInterface\\TargetingFrame\\UI-TargetingFrame-Skull:12:12|t"
@@ -800,6 +818,7 @@ local function LayoutRoster(list)
         local pct = p.unit and HealthPct(p.unit) or p.hp
         StyleRow(r, 0, d.level, p.name, d.color, d.classTag, pct, true, p.dead)
         HS.LiveHealth(r, p.unit, pct, p.dead)
+        HS.RowEye(r, p.guid)
         if r.src and r.srcShown ~= (p.src or false) then
             r.srcShown = p.src or false
             r.src:SetShown(p.src and true or false)
@@ -1372,6 +1391,7 @@ local function UpdatePartyButtons()
         b:SetAlpha(first[b] == b and 1 or 0)
         local g = UnitGUID(b.unit)
         if Usable(g) then targetedGUIDs[g] = true end
+        HS.RowEye(b, Usable(g) and g or nil)
         if Usable(name) then targetedNames[name] = true end
     end
 
@@ -1737,6 +1757,7 @@ do
     local bannerAt = {}    -- guid -> time of its last banner
     local fresh = {}       -- reused: players who just started targeting me
     local myGUID
+    function HS.IsTargetingMe(guid) return targeters[guid] ~= nil end
 
     local function TargetsMe(unit)
         local tu = TARGET_OF[unit]
@@ -2378,7 +2399,7 @@ Dropdown("Alert sound", SOUNDS,
     function(v) if db then db.soundId = v; if v ~= 0 then PlaySound(v, "Master") end end end)
 AddCheck("targetBanner", "Warn me in the middle of the screen (with a sound) when a Horde player targets me",
     function(v) db.targetBanner = v end)
-AddCheck("targetEye", "Show an eye on the counter with how many Horde players target me", function(v)
+AddCheck("targetEye", "Show an eye on the counter and on the rows of Horde players targeting me", function(v)
     db.targetEye = v
     UpdateBar()
 end)
