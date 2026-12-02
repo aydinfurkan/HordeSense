@@ -26,6 +26,7 @@ local DEFAULTS = {
     partyTargets = true,    -- clickable buttons for party members' targets
     plateCount = true,      -- number beside enemy nameplates: how many of us target them
     targetBanner = true,    -- centre-screen warning + sound when an enemy player targets me
+    targetSoundId = 8959,   -- sound for that warning: raid warning (0 = none)
     targetEye = true,       -- eye + count on the counter: enemy players targeting me now
     icon = "skull",         -- counter icon: logo, banner, skull, eye, swords
     background = "stone",   -- list background: none, dark, tooltip, stone, marble
@@ -1823,7 +1824,8 @@ do
         shownAt = GetTime()
         banner:SetAlpha(0)
         banner:Show()
-        PlaySound(8959, "Master")   -- raid warning
+        local id = db and db.targetSoundId or 8959
+        if id ~= 0 then PlaySound(id, "Master") end
     end
 
     function HS.UpdateTargeted()
@@ -2407,11 +2409,14 @@ Y = Y - 34
 -- Alerts
 Header("Alert")
 AddCheck("sound", "Play a sound when a new Horde player shows up", function(v) db.sound = v end)
-Dropdown("Alert sound", SOUNDS,
+Dropdown("Spotted sound", SOUNDS,
     function() return db and (db.soundId or 8959) end,
     function(v) if db then db.soundId = v; if v ~= 0 then PlaySound(v, "Master") end end end)
 AddCheck("targetBanner", "Warn me in the middle of the screen (with a sound) when a Horde player targets me",
     function(v) db.targetBanner = v end)
+Dropdown("Targeted sound", SOUNDS,
+    function() return db and (db.targetSoundId or 8959) end,
+    function(v) if db then db.targetSoundId = v; if v ~= 0 then PlaySound(v, "Master") end end end)
 AddCheck("targetEye", "Show an eye on the counter and on the rows of Horde players targeting me", function(v)
     db.targetEye = v
     UpdateBar()
