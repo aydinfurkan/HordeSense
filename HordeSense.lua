@@ -3117,9 +3117,6 @@ function HS.InitBlacklistPage()
     end
     Btn("Add player", 110, 0, function() HS.BLAskName() end)
     Btn("Send my list to group", 170, 116, function() HS.BLSend() end)
-    Btn("Test KOS alert", 120, 292, function() HS.RunKosTest() end)
-    -- sample players to see the page filled in; pressing again removes them
-    Btn("Test list", 70, 416, function() HS.BLTestToggle() end)
     -- destructive: off to the right, away from the others
     Btn("Clear list", 90, 490, function() HS.BLAskClear() end)
 
@@ -3136,7 +3133,19 @@ function HS.InitBlacklistPage()
 
     local sf = CreateFrame("ScrollFrame", "HordeSenseBlacklistScroll", bp, "UIPanelScrollFrameTemplate")
     sf:SetPoint("TOPLEFT", about, "BOTTOMLEFT", 0, -64)
-    sf:SetPoint("BOTTOMRIGHT", bp, "BOTTOMRIGHT", -30, 12)
+    sf:SetPoint("BOTTOMRIGHT", bp, "BOTTOMRIGHT", -30, 44)
+    -- test buttons under the list: the KOS banner, and sample players to
+    -- see the page filled in (pressing again removes them)
+    local kosT = CreateFrame("Button", nil, bp, "UIPanelButtonTemplate")
+    kosT:SetSize(130, 24)
+    kosT:SetPoint("BOTTOMLEFT", bp, "BOTTOMLEFT", 16, 12)
+    kosT:SetText("Test KOS alert")
+    kosT:SetScript("OnClick", function() HS.RunKosTest() end)
+    local listT = CreateFrame("Button", nil, bp, "UIPanelButtonTemplate")
+    listT:SetSize(130, 24)
+    listT:SetPoint("LEFT", kosT, "RIGHT", 6, 0)
+    listT:SetText("Test list")
+    listT:SetScript("OnClick", function() HS.BLTestToggle() end)
     local child = CreateFrame("Frame", nil, sf)
     child:SetSize(610, 20)
     sf:SetScrollChild(child)
@@ -3318,15 +3327,8 @@ function HS.InitHistory()
     clear:SetScript("OnClick", function()
         if #db.history > 0 then StaticPopup_Show("HORDESENSE_HIST_CLEAR", #db.history) end
     end)
-    -- sample encounters (two pages) to see the page and its paging;
-    -- pressing again removes them
-    local testB = CreateFrame("Button", nil, hp, "UIPanelButtonTemplate")
-    testB:SetSize(60, 24)
-    testB:SetPoint("LEFT", clear, "RIGHT", 6, 0)
-    testB:SetText("Test")
-    testB:SetScript("OnClick", function() HS.HistTestToggle() end)
     local count = hp:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-    count:SetPoint("LEFT", testB, "RIGHT", 10, 0)
+    count:SetPoint("LEFT", clear, "RIGHT", 12, 0)
     -- paging: newest page first
     local nextB = CreateFrame("Button", nil, hp, "UIPanelButtonTemplate")
     nextB:SetSize(70, 22)
@@ -3351,7 +3353,14 @@ function HS.InitHistory()
     end
     local sf = CreateFrame("ScrollFrame", "HordeSenseHistoryScroll", hp, "UIPanelScrollFrameTemplate")
     sf:SetPoint("TOPLEFT", about, "BOTTOMLEFT", 0, -64)
-    sf:SetPoint("BOTTOMRIGHT", hp, "BOTTOMRIGHT", -30, 12)
+    sf:SetPoint("BOTTOMRIGHT", hp, "BOTTOMRIGHT", -30, 44)
+    -- under the list: sample encounters (two pages) to see the page and
+    -- its paging; pressing again removes them
+    local testB = CreateFrame("Button", nil, hp, "UIPanelButtonTemplate")
+    testB:SetSize(130, 24)
+    testB:SetPoint("BOTTOMLEFT", hp, "BOTTOMLEFT", 16, 12)
+    testB:SetText("Test history")
+    testB:SetScript("OnClick", function() HS.HistTestToggle() end)
     local child = CreateFrame("Frame", nil, sf)
     child:SetSize(610, 20)
     sf:SetScrollChild(child)
@@ -3519,7 +3528,7 @@ function HS.HistTestToggle()
                 level = t[2], class = t[3], classTag = t[4], test = true }
         end
         while #list > 1000 do table.remove(list, 1) end
-        Print("70 test encounters added to your history (press Test again to remove them)")
+        Print("70 test encounters added to your history (press Test history again to remove them)")
     end
     if HS.HistRefresh then HS.HistRefresh(true) end
 end
