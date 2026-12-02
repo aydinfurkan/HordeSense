@@ -2778,9 +2778,39 @@ local page = CreateFrame("Frame")
 page.name = "HordeSense"
 page:Hide()
 
+-- Smooth mouse-wheel scrolling for the settings pages: each wheel notch
+-- moves a target, and the page glides there (eased) instead of jumping.
+function HS.SmoothScroll(sf, step)
+    step = step or 70
+    sf:EnableMouseWheel(true)
+    sf:SetScript("OnMouseWheel", function(self, delta)
+        local range = self:GetVerticalScrollRange() or 0
+        local from = self.glideTo or self:GetVerticalScroll() or 0
+        self.glideTo = math.max(0, math.min(range, from - delta * step))
+    end)
+    sf:SetScript("OnUpdate", function(self, elapsed)
+        local to = self.glideTo
+        if not to then return end
+        local cur = self:GetVerticalScroll() or 0
+        local d = to - cur
+        if math.abs(d) < 0.5 then
+            self:SetVerticalScroll(to)
+            self.glideTo = nil
+        else
+            self:SetVerticalScroll(cur + d * math.min(1, elapsed * 12))
+        end
+    end)
+    -- dragging the scroll bar takes over from a glide in progress
+    local bar = sf.ScrollBar or (sf:GetName() and _G[sf:GetName() .. "ScrollBar"])
+    if type(bar) == "table" and bar.HookScript then
+        pcall(bar.HookScript, bar, "OnMouseDown", function() sf.glideTo = nil end)
+    end
+end
+
 local scroll = CreateFrame("ScrollFrame", "HordeSenseOptionsScroll", page, "UIPanelScrollFrameTemplate")
 scroll:SetPoint("TOPLEFT", 0, -4)
 scroll:SetPoint("BOTTOMRIGHT", -28, 4)
+HS.SmoothScroll(scroll)
 local panel = CreateFrame("Frame", nil, scroll)
 panel:SetSize(600, 800)
 scroll:SetScrollChild(panel)
@@ -2796,9 +2826,12 @@ subtitle:SetJustifyH("LEFT")
 subtitle:SetText("Counts Horde players near you and plays a sound when a new one shows up. Hover the counter for details, drag it to move it, right-click it to open this page.")
 
 -- Layout cursor: each Header/AddCheck/Dropdown goes below the last one.
+-- Layout (UX pass): short labels with a grey hint under them where needed,
+-- one row per alert (switch, sound, test), and the reset buttons at the
+-- bottom, away from the everyday switches.
 local Y = -14
 local function Header(text)
-    if Y < -14 then Y = Y - 14 end
+    if Y < -14 then Y = Y - 18 end
     local h = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
     h:SetPoint("TOPLEFT", subtitle, "BOTTOMLEFT", 0, Y)
     h:SetText(text)
@@ -2806,14 +2839,16 @@ local function Header(text)
     line:SetColorTexture(1, 0.82, 0, 0.25)
     line:SetHeight(1)
     line:SetPoint("LEFT", h, "RIGHT", 8, 0)
-    line:SetWidth(420)
-    Y = Y - 16
+    line:SetWidth(560 - 8 - (h:GetStringWidth() or 60))
+    Y = Y - 20
 end
 
 local checks = {}
-local function AddCheck(key, label, onChange)
+-- x: put it in the right-hand column, on the same line as the last one
+local function AddCheck(key, label, onChange, x)
+    if x then Y = Y + 26 end
     local cb = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
-    cb:SetPoint("TOPLEFT", subtitle, "BOTTOMLEFT", -2, Y)
+    cb:SetPoint("TOPLEFT", subtitle, "BOTTOMLEFT", (x or 0) - 2, Y)
     local text = cb.Text or cb.text
     if text then text:SetText(label) end
     cb:SetScript("OnClick", function(self)
@@ -2822,6 +2857,15 @@ local function AddCheck(key, label, onChange)
     checks[key] = cb
     Y = Y - 26
     return cb
+end
+-- a grey line explaining the setting above it
+function HS.Hint(text)
+    local fs = panel:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+    fs:SetPoint("TOPLEFT", subtitle, "BOTTOMLEFT", 30, Y + 5)
+    fs:SetWidth(530)
+    fs:SetJustifyH("LEFT")
+    fs:SetText(text)
+    Y = Y - 14
 end
 
 local function Button(text, width, anchor, x, y, onClick)
@@ -2836,13 +2880,17 @@ end
 
 -- Dropdowns: the game's modern dropdown, or a click-to-cycle button on
 -- clients without it (the same way Herbsense does it).
+-- at = { x, y, width }: placed on an existing line, with no label
 local refreshers = {}
-local function Dropdown(text, choices, get, set)
-    local y = Y - 6
-    Y = Y - 32
-    local lbl = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    lbl:SetPoint("TOPLEFT", subtitle, "BOTTOMLEFT", 2, y)
-    lbl:SetText(text)
+local function Dropdown(text, choices, get, set, at)
+    local y = at and at[2] or (Y - 6)
+    local x, w = at and at[1] or 120, at and at[3] or 170
+    if not at then
+        Y = Y - 32
+        local lbl = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+        lbl:SetPoint("TOPLEFT", subtitle, "BOTTOMLEFT", 2, y)
+        lbl:SetText(text)
+    end
     local function NameOf(v)
         for _, c in ipairs(choices) do if c[1] == v then return c[2] end end
         return choices[1][2]
@@ -2854,8 +2902,8 @@ local function Dropdown(text, choices, get, set)
                 root:CreateRadio(c[2], function(v) return get() == v end, function(v) set(v); ShowText() end, c[1])
             end
         end) then
-        dd:SetPoint("TOPLEFT", subtitle, "BOTTOMLEFT", 120, y + 4)
-        dd:SetWidth(170)
+        dd:SetPoint("TOPLEFT", subtitle, "BOTTOMLEFT", x, y + 4)
+        dd:SetWidth(w)
         ShowText = function()
             if dd.GenerateMenu then pcall(dd.GenerateMenu, dd) end
             local name = NameOf(get())
@@ -2867,8 +2915,8 @@ local function Dropdown(text, choices, get, set)
     end
     if okDD and dd then dd:Hide() end
     local b = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-    b:SetSize(170, 22)
-    b:SetPoint("TOPLEFT", subtitle, "BOTTOMLEFT", 120, y + 4)
+    b:SetSize(w, 22)
+    b:SetPoint("TOPLEFT", subtitle, "BOTTOMLEFT", x, y + 4)
     b:SetScript("OnClick", function(self)
         local i = 1
         for n, c in ipairs(choices) do if c[1] == get() then i = n end end
@@ -2900,69 +2948,66 @@ local BG_CHOICES = {
     { "marble", "Marble" }, { "none", "None" },
 }
 
+-- One alert per line: its switch, its sound and a button to try it.
+function HS.AlertRow(key, label, soundKey, soundDefault, test)
+    local y = Y
+    AddCheck(key, label, function(v) db[key] = v end)
+    Dropdown(nil, SOUNDS,
+        function() return db and (db[soundKey] or soundDefault) end,
+        function(v) if db then db[soundKey] = v; if v ~= 0 then PlaySound(v, "Master") end end end,
+        { 300, y - 4, 150 })
+    Button("Test", 70, subtitle, 462, y - 2, test)
+    Y = Y - 4
+end
+
 -- General
 Header("General")
 AddCheck("enabled", "Enable HordeSense", function(v) db.enabled = v ApplyPartyDrivers() end)
-AddCheck("locked", "Lock the counter in place", function(v) db.locked = v end)
-AddCheck("hideEmpty", "Hide the counter while no Horde players are nearby (hide when 0)",
-    function(v) db.hideEmpty = v UpdateBar() end)
-AddCheck("hideInstance", "Hide HordeSense in dungeons and raids (no counter, list or alerts)",
-    function(v) db.hideInstance = v ApplyPartyDrivers() UpdateBar() end)
--- every setting back to the defaults (the counter keeps its place)
-Button("Reset to default settings", 200, subtitle, 0, Y - 4, function()
-    if InCombatLockdown() then Print("can't reset settings in combat") return end
-    for k, v in pairs(DEFAULTS) do db[k] = v end
-    ApplyScale()
-    ApplyBackground()
-    ApplyPartyDrivers()
-    UpdateBar()
-    local onShow = page:GetScript("OnShow")
-    if onShow then onShow(page) end
-    Print("settings reset to defaults")
-end)
-Y = Y - 34
+AddCheck("locked", "Lock the counter in place", function(v) db.locked = v end, 290)
+AddCheck("hideEmpty", "Hide when nobody is near", function(v) db.hideEmpty = v UpdateBar() end)
+AddCheck("hideInstance", "Hide in dungeons and raids",
+    function(v) db.hideInstance = v ApplyPartyDrivers() UpdateBar() end, 290)
+HS.Hint("In dungeons and raids HordeSense pauses completely: no counter, list or alerts.")
 
 -- Alerts
-Header("Alert")
-AddCheck("sound", "Play a sound when a new Horde player shows up", function(v) db.sound = v end)
-Dropdown("Spotted sound", SOUNDS,
-    function() return db and (db.soundId or 8959) end,
-    function(v) if db then db.soundId = v; if v ~= 0 then PlaySound(v, "Master") end end end)
-AddCheck("targetBanner", "Warn me in the middle of the screen (with a sound) when a Horde player targets me",
-    function(v) db.targetBanner = v end)
-Dropdown("Targeted sound", SOUNDS,
-    function() return db and (db.targetSoundId or 8959) end,
-    function(v) if db then db.targetSoundId = v; if v ~= 0 then PlaySound(v, "Master") end end end)
-AddCheck("targetEye", "Show an eye on the counter and on the rows of Horde players targeting me", function(v)
+Header("Alerts")
+do
+    local h = panel:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+    h:SetPoint("TOPLEFT", subtitle, "BOTTOMLEFT", 304, Y + 4)
+    h:SetText("Sound")
+    Y = Y - 8
+end
+HS.AlertRow("sound", "New Horde player nearby", "soundId", 8959, function() RunTest() end)
+HS.AlertRow("targetBanner", "A Horde player targets me", "targetSoundId", 8959, function() HS.RunTargetedTest() end)
+HS.AlertRow("kosAlert", "Blacklisted player nearby", "kosSoundId", 8459, function() HS.RunKosTest() end)
+HS.Hint("Targeted and blacklist alerts show a banner in the middle of the screen. Pick None to keep the banner silent.")
+AddCheck("targetEye", "Show an eye on players targeting me", function(v)
     db.targetEye = v
     UpdateBar()
 end)
 
--- Blacklist (the list itself is on its own page)
-Header("Blacklist (kill on sight)")
-AddCheck("kosAlert", "Warn me in the middle of the screen (with a sound) when a player on my blacklist is near",
-    function(v) db.kosAlert = v end)
-Dropdown("Blacklist sound", SOUNDS,
-    function() return db and (db.kosSoundId or 8459) end,
-    function(v) if db then db.kosSoundId = v; if v ~= 0 then PlaySound(v, "Master") end end end)
-Button("Open blacklist", 160, subtitle, 0, Y - 4, function() if HS.OpenBlacklist then HS.OpenBlacklist() end end)
-Button("Open history", 160, subtitle, 170, Y - 4, function() if HS.OpenHistory then HS.OpenHistory() end end)
-Button("Test KOS alert", 160, subtitle, 340, Y - 4, function() HS.RunKosTest() end)
-Y = Y - 34
-
--- Group and targets
-Header("Group and targets")
-AddCheck("partyTargets", "Show who my group is targeting (Full list box)", function(v)
-    db.partyTargets = v
-    ApplyPartyDrivers()
-end)
-AddCheck("plateCount", "Show how many of us target an enemy beside its nameplate", function(v)
-    db.plateCount = v
-end)
-AddCheck("share", "Share sightings with my group", function(v)
+-- Group
+Header("Group")
+AddCheck("share", "Share sightings with my party or raid", function(v)
     db.share = v
     db.showShared = v
 end)
+HS.Hint("Group members running HordeSense see who you see, and you see who they see. Never your guild.")
+AddCheck("partyTargets", "Show who my group targets", function(v)
+    db.partyTargets = v
+    ApplyPartyDrivers()
+end)
+AddCheck("plateCount", "Number beside targeted nameplates", function(v) db.plateCount = v end, 290)
+Button("Test party sighting", 160, subtitle, 0, Y - 2, function() HS.RunSharedTest() end)
+Y = Y - 30
+
+-- Blacklist and history: their own pages
+Header("Blacklist and history")
+HS.Hint("Right-click a player in the list, or type /hs bl add Name, to blacklist them.")
+Y = Y + 2
+Button("Open blacklist", 160, subtitle, 0, Y - 2, function() if HS.OpenBlacklist then HS.OpenBlacklist() end end)
+Button("Open history", 160, subtitle, 170, Y - 2, function() if HS.OpenHistory then HS.OpenHistory() end end)
+Y = Y - 30
 
 -- Appearance
 Header("Appearance")
@@ -2987,7 +3032,19 @@ Dropdown("Counter icon", ICON_CHOICES,
 Dropdown("Background", BG_CHOICES,
     function() return db and (db.background or "dark") end,
     function(v) if db then db.background = v; ApplyBackground(); UpdateBar() end end)
-Button("Reset position", 160, subtitle, 0, Y - 4, function()
+
+-- Animations: two columns
+Header("Animations")
+AddCheck("flash", "Flash on a new player", function(v) db.flash = v end)
+AddCheck("pop", "Pop the number when it goes up", function(v) db.pop = v end, 290)
+AddCheck("fadeIn", "Slide rows in and out", function(v) db.fadeIn = v end)
+AddCheck("lowPulse", "Pulse rows under 25% health", function(v) db.lowPulse = v end, 290)
+AddCheck("shake", "Shake at 10+ levels above me", function(v) db.shake = v end)
+AddCheck("breathe", "Breathing background", function(v) db.breathe = v end, 290)
+
+-- Reset: last on the page, away from everyday settings
+Header("Reset")
+Button("Reset counter position", 180, subtitle, 0, Y - 2, function()
     if InCombatLockdown() then return end
     db.barPoint = nil
     db.scale = DEFAULTS.scale
@@ -2995,45 +3052,26 @@ Button("Reset position", 160, subtitle, 0, Y - 4, function()
     bar:SetPoint("TOP", Minimap, "BOTTOM", 0, -24)
     ApplyScale()
 end)
-Y = Y - 34
-
--- Animations
-Header("Animations")
-AddCheck("flash", "Flash the panel red when a new Horde player shows up", function(v) db.flash = v end)
-AddCheck("pop", "Pop the number when the count goes up", function(v) db.pop = v end)
-AddCheck("fadeIn", "Slide rows in, fade them out when a player leaves", function(v) db.fadeIn = v end)
-AddCheck("lowPulse", "Pulse a row when that enemy is under 25% health", function(v) db.lowPulse = v end)
-AddCheck("shake", "Shake the number when an enemy is 10+ levels above you", function(v) db.shake = v end)
-AddCheck("breathe", "Breathing background in the number's colour", function(v) db.breathe = v end)
-
--- Test: last group on the page
-Header("Test")
-Button("Test alert", 160, subtitle, 0, Y - 4, function() RunTest() end)
-Button("Test party sighting", 160, subtitle, 170, Y - 4, function() HS.RunSharedTest() end)
-Button("Test targeted", 160, subtitle, 340, Y - 4, function() HS.RunTargetedTest() end)
+-- every setting back to the defaults (the counter keeps its place; the
+-- blacklist and history stay)
+Button("Reset all settings", 180, subtitle, 190, Y - 2, function()
+    if InCombatLockdown() then Print("can't reset settings in combat") return end
+    for k, v in pairs(DEFAULTS) do db[k] = v end
+    ApplyScale()
+    ApplyBackground()
+    ApplyPartyDrivers()
+    UpdateBar()
+    local onShow = page:GetScript("OnShow")
+    if onShow then onShow(page) end
+    Print("settings reset to defaults (your blacklist and history are kept)")
+end)
 Y = Y - 34
 -- tall enough for everything, so the scroll bar reaches the buttons
 panel:SetHeight(-Y + 120)
 
 page:SetScript("OnShow", function()
     if not db then return end
-    checks.enabled:SetChecked(db.enabled)
-    checks.sound:SetChecked(db.sound)
-    checks.share:SetChecked(db.share)
-    checks.locked:SetChecked(db.locked)
-    checks.hideEmpty:SetChecked(db.hideEmpty)
-    checks.hideInstance:SetChecked(db.hideInstance)
-    checks.partyTargets:SetChecked(db.partyTargets)
-    checks.plateCount:SetChecked(db.plateCount)
-    checks.targetBanner:SetChecked(db.targetBanner)
-    checks.targetEye:SetChecked(db.targetEye)
-    checks.kosAlert:SetChecked(db.kosAlert)
-    checks.shake:SetChecked(db.shake)
-    checks.breathe:SetChecked(db.breathe)
-    checks.flash:SetChecked(db.flash)
-    checks.pop:SetChecked(db.pop)
-    checks.fadeIn:SetChecked(db.fadeIn)
-    checks.lowPulse:SetChecked(db.lowPulse)
+    for key, cb in pairs(checks) do cb:SetChecked(db[key] and true or false) end
     for _, f in ipairs(refreshers) do f() end
 end)
 
@@ -3093,18 +3131,20 @@ function HS.InitBlacklistPage()
     end
     Btn("Add player", 110, 0, function() HS.BLAskName() end)
     Btn("Send my list to group", 170, 116, function() HS.BLSend() end)
-    Btn("Clear list", 100, 292, function() HS.BLAskClear() end)
-    Btn("Test KOS alert", 120, 398, function() HS.RunKosTest() end)
+    Btn("Test KOS alert", 120, 292, function() HS.RunKosTest() end)
+    -- destructive: off to the right, away from the others
+    Btn("Clear list", 90, 490, function() HS.BLAskClear() end)
 
     -- columns: name, note, last seen, times seen, then two buttons
-    local COLS = { { "Name", 0, 105 }, { "Note", 110, 200 }, { "Last seen", 315, 125 }, { "Seen", 445, 35 } }
+    local COLS = { { "Name", 0, 105 }, { "Note", 110, 200 }, { "Last seen", 315, 125 }, { "Times", 445, 35 } }
     for _, c in ipairs(COLS) do
         local fs = bp:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
         fs:SetPoint("TOPLEFT", about, "BOTTOMLEFT", c[2] + 4, -48)
         fs:SetText(c[1])
     end
     local count = bp:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-    count:SetPoint("TOPLEFT", about, "BOTTOMLEFT", 490, -48)
+    count:SetPoint("TOPRIGHT", about, "BOTTOMLEFT", 606, -48)
+    count:SetJustifyH("RIGHT")
 
     local sf = CreateFrame("ScrollFrame", "HordeSenseBlacklistScroll", bp, "UIPanelScrollFrameTemplate")
     sf:SetPoint("TOPLEFT", about, "BOTTOMLEFT", 0, -64)
@@ -3112,6 +3152,7 @@ function HS.InitBlacklistPage()
     local child = CreateFrame("Frame", nil, sf)
     child:SetSize(610, 20)
     sf:SetScrollChild(child)
+    HS.SmoothScroll(sf, 48)
     local empty = child:CreateFontString(nil, "ARTWORK", "GameFontDisable")
     empty:SetPoint("TOPLEFT", 4, -8)
     empty:SetText("Your blacklist is empty.")
@@ -3148,7 +3189,7 @@ function HS.InitBlacklistPage()
         l.edit = CreateFrame("Button", nil, l, "UIPanelButtonTemplate")
         l.edit:SetSize(52, 20)
         l.edit:SetPoint("LEFT", 485, 0)
-        l.edit:SetText("Note")
+        l.edit:SetText("Edit")
         l.edit:SetScript("OnClick", function(self) HS.BLAskNote(self:GetParent().name) end)
         l.del = CreateFrame("Button", nil, l, "UIPanelButtonTemplate")
         l.del:SetSize(66, 20)
@@ -3306,6 +3347,7 @@ function HS.InitHistory()
     local child = CreateFrame("Frame", nil, sf)
     child:SetSize(610, 20)
     sf:SetScrollChild(child)
+    HS.SmoothScroll(sf, 48)
     local empty = child:CreateFontString(nil, "ARTWORK", "GameFontDisable")
     empty:SetPoint("TOPLEFT", 4, -8)
     empty:SetText("Nobody yet. Horde players you meet show up here.")
