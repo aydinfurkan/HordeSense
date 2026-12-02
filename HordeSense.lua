@@ -41,6 +41,8 @@ local DEFAULTS = {
     showShared = true,      -- show sightings from group HordeSense users
     hideEmpty = false,      -- hide the counter while no Horde players are near
     hideInstance = true,    -- pause HordeSense (counter, list, alerts) in dungeons and raids
+    kosAlert = true,        -- KOS banner + sound when a blacklisted player is near
+    kosSoundId = 8459,      -- sound for that banner: PvP queue pop (0 = none)
 }
 
 local db
@@ -384,10 +386,10 @@ bar:SetScript("OnEnter", function(self)
             if d.level then parts[#parts + 1] = d.level > 0 and ("Level " .. d.level) or "Level ??" end
             if d.race then parts[#parts + 1] = d.race end
             if d.class then parts[#parts + 1] = d.class end
-            GameTooltip:AddDoubleLine(d.full or p.name, table.concat(parts, " "),
+            GameTooltip:AddDoubleLine((HS.IsKos(p.name) and HS.KOS_ICON or "") .. (d.full or p.name), table.concat(parts, " "),
                 1, 1, 1, c and c.r or 0.8, c and c.g or 0.8, c and c.b or 0.8)
         else
-            GameTooltip:AddLine(p.name, 1, 1, 1)
+            GameTooltip:AddLine((HS.IsKos(p.name) and HS.KOS_ICON or "") .. p.name, 1, 1, 1)
         end
     end
     -- group sightings, leaving out players I can see myself
@@ -578,14 +580,16 @@ local function StyleRow(r, count, level, name, color, classTag, pct, enemy, dead
     if not Usable(level) then level = nil end
     if not Usable(classTag) then classTag = nil end
     dead, enemy = dead and true or false, enemy and true or false
+    local kos = HS.IsKos(name)
     local fillW = pct and math.floor(ROW_W * pct + 0.5) or -1
     r.lowPulse = (not dead) and pct and pct < 0.25
     if r.sName == name and r.sLevel == level and r.sColor == color and r.sClass == classTag
-        and r.sFill == fillW and r.sEnemy == enemy and r.sDead == dead and r.sCount == count then
+        and r.sFill == fillW and r.sEnemy == enemy and r.sDead == dead and r.sCount == count
+        and r.sKos == kos then
         return
     end
     r.sName, r.sLevel, r.sColor, r.sClass = name, level, color, classTag
-    r.sFill, r.sEnemy, r.sDead, r.sCount = fillW, enemy, dead, count
+    r.sFill, r.sEnemy, r.sDead, r.sCount, r.sKos = fillW, enemy, dead, count, kos
     local coords = classTag and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[classTag]
     if coords then
         r.cls:SetTexture(CLASS_ICONS)
@@ -598,7 +602,7 @@ local function StyleRow(r, count, level, name, color, classTag, pct, enemy, dead
     if dead then hex = "|cff777777" end
     r.cls:SetDesaturated(dead and true or false)
     r.text:SetWidth(0)
-    r.text:SetText(hex .. (name or "?") .. "|r")
+    r.text:SetText((kos and HS.KOS_ICON or "") .. hex .. (name or "?") .. "|r")
     r.text:SetWidth(math.min(r.text:GetStringWidth() + 1, ROW_W - 64))
     r.badge:SetShown(count > 0)
     r.badgeText:SetText(count > 0 and count or "")
@@ -825,6 +829,7 @@ local function LayoutRoster(list)
 
     local function Style(r, p)
         local d = p.details or NO_DETAILS
+        r.hsName = p.name
         r.fadeOutAt = p.leavingAt or false
         r.fadeAt = (not p.leavingAt) and appearAt[p.name] or false
         local pct = p.unit and HealthPct(p.unit) or p.hp
@@ -913,6 +918,7 @@ local function LayoutRoster(list)
             r = CreateFrame("Frame", nil, detail)
             r:SetSize(ROW_W, 18)
             MakeRow(r)
+            HS.RowMenu(r)
             rows[n] = r
         end
         Style(r, p)
@@ -1898,6 +1904,8 @@ HS:SetScript("OnEvent", function(_, event, arg1, ...)
             if HordeSenseDB[k] == nil then HordeSenseDB[k] = v end
         end
         db = HordeSenseDB
+        -- not in DEFAULTS, so "Reset to default settings" never empties it
+        if type(db.blacklist) ~= "table" then db.blacklist = {} end
         if not db.simpleUI then   -- one-time switch to the simpler defaults
             db.chat = false
             db.simpleUI = true
@@ -2071,7 +2079,7 @@ end)
 
 local myName
 function HS.OnAddonMessage(prefix, msg, channel, sender)
-    if prefix ~= PREFIX or not db or not db.showShared then return end
+    if prefix ~= PREFIX or not db then return end
     -- only from my group: guild copies (older versions) and whispers are
     -- ignored
     if channel ~= "PARTY" and channel ~= "RAID" and channel ~= "INSTANCE_CHAT" then return end
@@ -2081,6 +2089,9 @@ function HS.OnAddonMessage(prefix, msg, channel, sender)
     end
     local short = sender and sender:match("^[^-]+") or sender
     if not short or short == myName then return end
+    -- a group member offering their blacklist ("Send my list")
+    if msg:find("^1;[^;]*;bl;") then HS.OnBlacklistChunk(short, msg) return end
+    if not db.showShared then return end
     -- the same message again (a heartbeat):
     -- just keep the sighting fresh
     local now = GetTime()
@@ -2219,6 +2230,485 @@ markerLayer:SetScript("OnUpdate", function(_, elapsed)
     markerAcc = 0
     Safe("shared markers", UpdateMarkers)
 end)
+
+----------------------------------------------------------------------
+-- Blacklist (kill on sight)
+-- Players on the list get a red skull on their row, and a KOS banner with
+-- its own sound when they come near you or a group member running
+-- HordeSense spots them. The list lives in HordeSenseDB.blacklist, which
+-- is saved per account, so every character shares it:
+--   name -> { note, added, last (time()), count, zone, from }
+-- Wrapped in a function: the main chunk is at Lua's 200-local limit.
+----------------------------------------------------------------------
+HS.KOS_ICON = "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_8:13:13:0:0:64:64:0:64:0:64:255:40:40|t"
+function HS.IsKos(name)
+    local bl = db and db.blacklist
+    return (name and bl and bl[name]) and true or false
+end
+
+function HS.InitBlacklist()
+    local NOTE_MAX = 100   -- bytes; keeps one entry inside one addon message
+
+    -- "gorzak" -> "Gorzak" (the way the game writes names); realm dropped
+    function HS.BLNorm(name)
+        if type(name) ~= "string" then return nil end
+        name = name:match("^%s*(.-)%s*$"):match("^[^-%s]*")
+        if not name or name == "" or name == "?" then return nil end
+        local first, rest = name:match("^([%z\1-\127\194-\244][\128-\191]*)(.*)$")
+        if not first then return nil end
+        return first:upper() .. rest:lower()
+    end
+
+    -- notes go in addon messages and chat: no escape codes or separators
+    local function CleanNote(note)
+        note = tostring(note or ""):gsub("[|%^~%c]", " "):gsub("%s+", " "):match("^%s*(.-)%s*$")
+        if #note > NOTE_MAX then
+            note = note:sub(1, NOTE_MAX):gsub("[\192-\255][\128-\191]*$", "")
+        end
+        return note
+    end
+
+    -- Settings page refresh (defined with the page further down)
+    local function Changed()
+        if HS.BLRefresh then HS.BLRefresh() end
+    end
+
+    function HS.BLAdd(name, note, quiet)
+        name = HS.BLNorm(name)
+        if not name or not db then return end
+        local e = db.blacklist[name]
+        if e then
+            e.note = CleanNote(note)
+            if not quiet then Print(("note for %s saved"):format(name)) end
+        else
+            db.blacklist[name] = { note = CleanNote(note), added = time(), last = 0, count = 0 }
+            if not quiet then Print(("|cffff4040%s|r added to your blacklist"):format(name)) end
+        end
+        Changed()
+    end
+
+    function HS.BLRemove(name)
+        name = HS.BLNorm(name)
+        if not name or not db then return end
+        if not db.blacklist[name] then Print(name .. " is not on your blacklist") return end
+        db.blacklist[name] = nil
+        Print(name .. " removed from your blacklist")
+        Changed()
+    end
+
+    function HS.BLClear()
+        wipe(db.blacklist)
+        Print("blacklist cleared")
+        Changed()
+    end
+
+    function HS.BLCount()
+        local n = 0
+        for _ in pairs(db.blacklist) do n = n + 1 end
+        return n
+    end
+
+    ------------------------------------------------------------------
+    -- Popups: note box, remove, clear, add by name, group offer
+    ------------------------------------------------------------------
+    local function EditBoxOf(dialog)
+        if dialog.GetEditBox then
+            local ok, eb = pcall(dialog.GetEditBox, dialog)
+            if ok and eb then return eb end
+        end
+        return dialog.editBox or dialog.EditBox
+    end
+    local function DataOf(dialog, data) return data or dialog.data end
+    -- Enter in the box = the first button; Escape = close
+    local function EnterPressed(eb)
+        local dialog = eb:GetParent()
+        local info = dialog and dialog.which and StaticPopupDialogs[dialog.which]
+        if info and info.OnAccept then info.OnAccept(dialog, dialog.data) end
+        if dialog then dialog:Hide() end
+    end
+    local function EscapePressed(eb) local d = eb:GetParent() if d then d:Hide() end end
+
+    StaticPopupDialogs.HORDESENSE_BL_NOTE = {
+        text = "HordeSense blacklist: |cffff4040%s|r\n\nNote (optional), for example where they ganked you:",
+        button1 = SAVE or "Save", button2 = CANCEL or "Cancel",
+        hasEditBox = true, maxLetters = NOTE_MAX, editBoxWidth = 260,
+        OnShow = function(self, data)
+            local eb = EditBoxOf(self)
+            local e = db.blacklist[DataOf(self, data) or ""]
+            if eb then eb:SetText(e and e.note or "") eb:HighlightText() eb:SetFocus() end
+        end,
+        OnAccept = function(self, data)
+            local eb = EditBoxOf(self)
+            HS.BLAdd(DataOf(self, data), eb and eb:GetText() or "")
+        end,
+        EditBoxOnEnterPressed = EnterPressed, EditBoxOnEscapePressed = EscapePressed,
+        timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+    }
+    StaticPopupDialogs.HORDESENSE_BL_REMOVE = {
+        text = "Remove |cffff4040%s|r from your HordeSense blacklist?",
+        button1 = YES or "Yes", button2 = NO or "No",
+        OnAccept = function(self, data) HS.BLRemove(DataOf(self, data)) end,
+        timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+    }
+    StaticPopupDialogs.HORDESENSE_BL_CLEAR = {
+        text = "Remove all %s players from your HordeSense blacklist? This can't be undone.",
+        button1 = YES or "Yes", button2 = NO or "No",
+        OnAccept = function() HS.BLClear() end,
+        timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+    }
+    StaticPopupDialogs.HORDESENSE_BL_NAME = {
+        text = "Add a player to your HordeSense blacklist.\n\nName:",
+        button1 = ACCEPT or "Next", button2 = CANCEL or "Cancel",
+        hasEditBox = true, maxLetters = 24,
+        OnShow = function(self)
+            local eb = EditBoxOf(self)
+            if eb then eb:SetText("") eb:SetFocus() end
+        end,
+        OnAccept = function(self)
+            local eb = EditBoxOf(self)
+            local name = HS.BLNorm(eb and eb:GetText())
+            -- the next box opens once this one has closed
+            if name then C_Timer.After(0, function() HS.BLAskNote(name) end) end
+        end,
+        EditBoxOnEnterPressed = EnterPressed, EditBoxOnEscapePressed = EscapePressed,
+        timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+    }
+    StaticPopupDialogs.HORDESENSE_BL_OFFER = {
+        text = "|cffffd200%s|r wants to share their HordeSense blacklist with you: %s.\n\nAdd them to your list?",
+        button1 = ACCEPT or "Accept", button2 = IGNORE or "Ignore",
+        OnAccept = function(self, data) HS.BLMerge(DataOf(self, data)) end,
+        timeout = 60, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+    }
+
+    function HS.BLAskNote(name)
+        name = HS.BLNorm(name)
+        if not name then return end
+        StaticPopup_Show("HORDESENSE_BL_NOTE", name, nil, name)
+    end
+    function HS.BLAskRemove(name)
+        name = HS.BLNorm(name)
+        if name then StaticPopup_Show("HORDESENSE_BL_REMOVE", name, nil, name) end
+    end
+    function HS.BLAskClear()
+        local n = HS.BLCount()
+        if n == 0 then Print("your blacklist is empty") return end
+        StaticPopup_Show("HORDESENSE_BL_CLEAR", n)
+    end
+    function HS.BLAskName() StaticPopup_Show("HORDESENSE_BL_NAME") end
+
+    ------------------------------------------------------------------
+    -- Right-click on a row of the HordeSense list
+    ------------------------------------------------------------------
+    local function Menu(owner, name)
+        if MenuUtil and MenuUtil.CreateContextMenu then
+            local ok = pcall(MenuUtil.CreateContextMenu, owner, function(_, root)
+                root:CreateTitle(name)
+                if HS.IsKos(name) then
+                    root:CreateButton("Edit blacklist note", function() HS.BLAskNote(name) end)
+                    root:CreateButton("Remove from blacklist", function() HS.BLAskRemove(name) end)
+                else
+                    root:CreateButton("Add to blacklist", function() HS.BLAskNote(name) end)
+                end
+            end)
+            if ok then return end
+        end
+        -- clients without the context menu: go straight to the box
+        if HS.IsKos(name) then HS.BLAskRemove(name) else HS.BLAskNote(name) end
+    end
+
+    function HS.RowMenu(r)
+        r:EnableMouse(true)
+        r:SetScript("OnMouseUp", function(self, button)
+            local name = self.hsName
+            if button == "RightButton" and name and name ~= "?" then Menu(self, name) end
+        end)
+        r:SetScript("OnEnter", function(self)
+            local name = self.hsName
+            if not name or name == "?" then return end
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            local e = db.blacklist[name]
+            if e then
+                GameTooltip:AddLine(HS.KOS_ICON .. " " .. name .. ": on your blacklist", 1, 0.3, 0.3)
+                if e.note and e.note ~= "" then GameTooltip:AddLine(e.note, 1, 1, 1, true) end
+            else
+                GameTooltip:AddLine(name, 1, 1, 1)
+            end
+            GameTooltip:AddLine("Right-click: blacklist", 0.5, 0.8, 1)
+            GameTooltip:Show()
+        end)
+        r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    end
+
+    ------------------------------------------------------------------
+    -- KOS banner: below the "targeted by" one, with the note under it
+    ------------------------------------------------------------------
+    local banner = CreateFrame("Frame", "HordeSenseKosBanner", UIParent)
+    banner:SetSize(620, 58)
+    banner:SetPoint("TOP", UIParent, "TOP", 0, -246)
+    banner:SetFrameStrata("HIGH")
+    banner:EnableMouse(false)
+    banner:Hide()
+    local left = banner:CreateTexture(nil, "BACKGROUND")
+    left:SetPoint("TOPLEFT")
+    left:SetPoint("BOTTOMRIGHT", banner, "BOTTOM")
+    Gradient(left, 0.25, 0, 0, 0, 0.35, 0, 0, 0.9)
+    local right = banner:CreateTexture(nil, "BACKGROUND")
+    right:SetPoint("TOPLEFT", banner, "TOP")
+    right:SetPoint("BOTTOMRIGHT")
+    Gradient(right, 0.35, 0, 0, 0.9, 0.25, 0, 0, 0)
+    local line = banner:CreateTexture(nil, "ARTWORK")
+    line:SetHeight(2)
+    line:SetPoint("TOPLEFT", 120, 0)
+    line:SetPoint("TOPRIGHT", -120, 0)
+    line:SetColorTexture(1, 0.15, 0.1, 0.9)
+    local main = banner:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    main:SetPoint("TOP", 0, -9)
+    main:SetTextColor(1, 0.82, 0.78)
+    pcall(main.SetShadowOffset, main, 2, -2)
+    local sub = banner:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    sub:SetPoint("TOP", main, "BOTTOM", 0, -6)
+    sub:SetWidth(580)
+    sub:SetWordWrap(false)
+    sub:SetTextColor(0.92, 0.92, 0.92)
+    local HOLD, FADE = 4, 1
+    local shownAt = 0
+    banner:SetScript("OnUpdate", function(self)
+        local t = GetTime() - shownAt
+        if t >= HOLD + FADE then self:Hide() return end
+        self:SetAlpha(t < 0.15 and (t / 0.15) or (t > HOLD and (1 - (t - HOLD) / FADE)) or 1)
+    end)
+
+    local function ClassName(classTag, class)
+        if class then return class end
+        if not classTag then return nil end
+        local names = LOCALIZED_CLASS_NAMES_MALE
+        return names and names[classTag] or (classTag:sub(1, 1) .. classTag:sub(2):lower())
+    end
+
+    -- hit = { name, level, class, classTag, sender }
+    function HS.ShowKosBanner(hit, more)
+        local name = hit.name
+        local c = hit.classTag and RAID_CLASS_COLORS and RAID_CLASS_COLORS[hit.classTag]
+        local shown = c and ("|cff%02x%02x%02x%s|r"):format(c.r * 255, c.g * 255, c.b * 255, name) or name
+        local info = {}
+        local cls = ClassName(hit.classTag, hit.class)
+        if cls then info[#info + 1] = cls end
+        info[#info + 1] = (Usable(hit.level) and hit.level > 0) and hit.level or "??"
+        local msg = ("%s KOS: %s (%s) %s"):format(HS.KOS_ICON, shown, table.concat(info, " "),
+            hit.sender and ("spotted by " .. hit.sender) or "is nearby")
+        if more and more > 0 then msg = msg .. ("  +%d more"):format(more) end
+        local e = db.blacklist[name]
+        local note = e and e.note or ""
+        main:SetText(msg)
+        sub:SetText(note ~= "" and ('"' .. note .. '"') or "")
+        banner:SetHeight(note ~= "" and 58 or 38)
+        shownAt = GetTime()
+        banner:SetAlpha(0)
+        banner:Show()
+        local id = db.kosSoundId or 8459
+        if id ~= 0 then PlaySound(id, "Master") end
+    end
+
+    -- a chat line for each, since the banner shows only the first
+    local function KosLine(hit)
+        local e = db.blacklist[hit.name]
+        local note = e and e.note or ""
+        Print(("|cffff4040KOS|r %s %s%s"):format(hit.name, hit.sender and ("spotted by " .. hit.sender) or "is nearby",
+            note ~= "" and (": " .. note) or ""))
+    end
+
+    ------------------------------------------------------------------
+    -- Who on the list is near: my own sightings first, then my group's.
+    -- Twice a second, and nothing at all while the list is empty.
+    ------------------------------------------------------------------
+    local near = {}    -- name -> last time they were near (GetTime)
+    local fresh = {}   -- reused: hits that just came near
+    local stamp = 0
+    local function Present(name, now, level, class, classTag, sender)
+        local last = near[name]
+        near[name] = now
+        if last and now - last <= db.memory then return end
+        -- a new encounter: it counts, and it alerts
+        local e = db.blacklist[name]
+        e.count = (e.count or 0) + 1
+        e.last = time()
+        local zone = GetZoneText and GetZoneText()
+        e.zone = (Usable(zone) and zone ~= "") and zone or nil
+        e.by = sender
+        fresh[#fresh + 1] = { name = name, level = level, class = class, classTag = classTag, sender = sender }
+    end
+
+    function HS.KosTick()
+        local bl = db and db.blacklist
+        if not bl or not next(bl) or not HS.On() then return end
+        local now = GetTime()
+        wipe(fresh)
+        for _, e in pairs(seen) do
+            local name = e.name
+            if name and bl[name] and not e.fake and (e.unit or now - (e.lastTarget or 0) <= GRACE) then
+                local d = e.details or NO_DETAILS
+                Present(name, now, d.level, d.class, d.classTag, nil)
+            end
+        end
+        for _, r in ipairs(RemoteList()) do
+            for _, name in ipairs(r.names) do
+                if bl[name] and near[name] ~= now then
+                    local st = r.stats and r.stats[name] or NO_DETAILS
+                    Present(name, now, st.level, nil, st.classTag, r.sender)
+                end
+            end
+        end
+        -- forget who left, now and then
+        if now - stamp > 10 then
+            stamp = now
+            for name, t in pairs(near) do
+                if now - t > db.memory then near[name] = nil end
+            end
+        end
+        if #fresh == 0 then return end
+        Changed()
+        if not db.kosAlert then return end
+        for i = 1, #fresh do KosLine(fresh[i]) end
+        HS.ShowKosBanner(fresh[1], #fresh - 1)
+    end
+    C_Timer.NewTicker(0.5, function() Safe("blacklist", HS.KosTick) end)
+
+    -- /hs test kos: the banner with a made-up player and note
+    function HS.RunKosTest()
+        HS.ShowKosBanner({ name = "Test Orc", level = 60, classTag = "ROGUE" }, 0)
+        sub:SetText('"camped me at the Crossroads (test)"')
+        banner:SetHeight(58)
+    end
+
+    ------------------------------------------------------------------
+    -- "Send my list": offered to my party/raid in a few addon messages,
+    --   1;faction;bl;id;part;parts;Name~note^Name~note
+    -- Each member gets a popup and chooses to accept or ignore it.
+    ------------------------------------------------------------------
+    local sending = false
+    function HS.BLSend()
+        if not (IsInGroup and IsInGroup()) then Print("join a party or raid to send your blacklist") return end
+        if sending then Print("still sending your blacklist, one moment") return end
+        local entries = {}
+        for name, e in pairs(db.blacklist) do entries[#entries + 1] = name .. "~" .. CleanNote(e.note) end
+        if #entries == 0 then Print("your blacklist is empty") return end
+        table.sort(entries)
+        local id = tostring(math.random(100000, 999999))
+        local head = ("1;%s;bl;%s;00;00;"):format(db.faction, id)
+        local room = 255 - #head
+        local parts, cur = {}, ""
+        for _, entry in ipairs(entries) do
+            if cur ~= "" and #cur + 1 + #entry > room then parts[#parts + 1] = cur cur = "" end
+            cur = (cur == "") and entry or (cur .. "^" .. entry)
+        end
+        parts[#parts + 1] = cur
+        if #parts > 99 then Print("your blacklist is too long to send in one go") return end
+        -- one message a second, inside the game's addon message limit
+        sending = true
+        for i, part in ipairs(parts) do
+            C_Timer.After((i - 1) * 1, function()
+                Send(("1;%s;bl;%s;%d;%d;%s"):format(db.faction, id, i, #parts, part))
+                if i == #parts then sending = false end
+            end)
+        end
+        Print(("offering your blacklist (%d players) to your group; each member chooses to accept it or not")
+            :format(#entries))
+    end
+
+    local incoming = {}   -- sender -> { id, total, got, parts }
+    function HS.OnBlacklistChunk(sender, msg)
+        local faction, id, part, total, body = msg:match("^1;([^;]*);bl;(%w+);(%d+);(%d+);(.*)$")
+        if not faction or faction ~= db.faction then return end
+        part, total = tonumber(part), tonumber(total)
+        if not part or not total or total < 1 or total > 99 or part < 1 or part > total then return end
+        local t = incoming[sender]
+        if not t or t.id ~= id then
+            t = { id = id, total = total, got = 0, parts = {} }
+            incoming[sender] = t
+        end
+        if t.parts[part] then return end
+        t.parts[part] = body
+        t.got = t.got + 1
+        if t.got < t.total then return end
+        incoming[sender] = nil
+        local list, count, new = {}, 0, 0
+        for i = 1, t.total do
+            for entry in (t.parts[i] or ""):gmatch("[^%^]+") do
+                local name, note = entry:match("^([^~]+)~?(.*)$")
+                name = HS.BLNorm(name)
+                if name and not list[name] and count < 500 then
+                    list[name] = note or ""
+                    count = count + 1
+                    if not db.blacklist[name] then new = new + 1 end
+                end
+            end
+        end
+        if count == 0 then return end
+        if new == 0 then
+            Print(("%s shared their blacklist; you already have all %d players"):format(sender, count))
+            return
+        end
+        local what = ("%d players, %d new to you"):format(count, new)
+        StaticPopup_Show("HORDESENSE_BL_OFFER", sender, what, { from = sender, list = list })
+    end
+
+    -- Accepted: add the players I don't have yet (my own notes stay)
+    function HS.BLMerge(data)
+        if not data or not data.list then return end
+        local added = 0
+        for name, note in pairs(data.list) do
+            if not db.blacklist[name] then
+                db.blacklist[name] = { note = CleanNote(note), added = time(), last = 0, count = 0, from = data.from }
+                added = added + 1
+            end
+        end
+        Print(("added %d players from %s's blacklist"):format(added, data.from or "?"))
+        Changed()
+    end
+
+    ------------------------------------------------------------------
+    -- /hs bl ...
+    ------------------------------------------------------------------
+    local function TargetName()
+        if not UnitExists("target") then return nil end
+        local isPlayer = UnitIsPlayer("target")
+        if not Usable(isPlayer) or not isPlayer then return nil end
+        local me = UnitIsUnit("target", "player")
+        if Usable(me) and me then return nil end
+        local name = UnitName("target")
+        return Usable(name) and name or nil
+    end
+
+    function HS.BLSlash(rest)
+        local sub, args = (rest or ""):match("^(%S*)%s*(.-)%s*$")
+        sub = (sub or ""):lower()
+        if sub == "add" then
+            local name, note = args:match("^(%S+)%s*(.-)$")
+            name = HS.BLNorm(name) or TargetName()
+            if not name then Print("target a player, or type /hs bl add Name (note)") return end
+            if note and note ~= "" then HS.BLAdd(name, note) else HS.BLAskNote(name) end
+        elseif sub == "remove" or sub == "rm" or sub == "del" or sub == "delete" then
+            local name = HS.BLNorm(args:match("^(%S+)")) or TargetName()
+            if not name then Print("target a player, or type /hs bl remove Name") return end
+            HS.BLRemove(name)
+        elseif sub == "list" then
+            local names = {}
+            for name in pairs(db.blacklist) do names[#names + 1] = name end
+            table.sort(names)
+            Print(#names == 0 and "your blacklist is empty"
+                or ("blacklist (%d): %s"):format(#names, table.concat(names, ", ")))
+        elseif sub == "send" then
+            HS.BLSend()
+        elseif sub == "clear" then
+            HS.BLAskClear()
+        elseif sub == "" or sub == "show" then
+            if HS.OpenBlacklist then HS.OpenBlacklist() end
+        else
+            Print("/hs bl | bl add [Name] [note] | bl remove [Name] | bl list | bl send | bl clear")
+        end
+    end
+end
+HS.InitBlacklist()
 
 ----------------------------------------------------------------------
 -- Test and debug
@@ -2444,6 +2934,17 @@ AddCheck("targetEye", "Show an eye on the counter and on the rows of Horde playe
     UpdateBar()
 end)
 
+-- Blacklist (the list itself is on its own page)
+Header("Blacklist (kill on sight)")
+AddCheck("kosAlert", "Warn me in the middle of the screen (with a sound) when a player on my blacklist is near",
+    function(v) db.kosAlert = v end)
+Dropdown("Blacklist sound", SOUNDS,
+    function() return db and (db.kosSoundId or 8459) end,
+    function(v) if db then db.kosSoundId = v; if v ~= 0 then PlaySound(v, "Master") end end end)
+Button("Open blacklist", 160, subtitle, 0, Y - 4, function() if HS.OpenBlacklist then HS.OpenBlacklist() end end)
+Button("Test KOS alert", 160, subtitle, 170, Y - 4, function() HS.RunKosTest() end)
+Y = Y - 34
+
 -- Group and targets
 Header("Group and targets")
 AddCheck("partyTargets", "Show who my group is targeting (Full list box)", function(v)
@@ -2521,6 +3022,7 @@ page:SetScript("OnShow", function()
     checks.plateCount:SetChecked(db.plateCount)
     checks.targetBanner:SetChecked(db.targetBanner)
     checks.targetEye:SetChecked(db.targetEye)
+    checks.kosAlert:SetChecked(db.kosAlert)
     checks.shake:SetChecked(db.shake)
     checks.breathe:SetChecked(db.breathe)
     checks.flash:SetChecked(db.flash)
@@ -2555,11 +3057,188 @@ OpenSettings = function()
 end
 
 ----------------------------------------------------------------------
+-- Options > AddOns > HordeSense > Blacklist: every player on the list,
+-- with their note, when they were last seen and how many times.
+----------------------------------------------------------------------
+function HS.InitBlacklistPage()
+    local bp = CreateFrame("Frame")
+    bp.name = "Blacklist"
+    bp.parent = "HordeSense"
+    bp:Hide()
+
+    local head = bp:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+    head:SetPoint("TOPLEFT", 16, -16)
+    head:SetText("HordeSense: Blacklist")
+    local about = bp:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    about:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -8)
+    about:SetWidth(580)
+    about:SetJustifyH("LEFT")
+    about:SetText("Players on this list get a red skull in the HordeSense list, and a KOS warning with its own "
+        .. "sound when they come near you or a group member running HordeSense spots them. Add someone by "
+        .. "right-clicking their row in the list, with /hs bl add Name, or /hs bl add with them targeted. "
+        .. "All your characters share this list. The KOS warning and its sound are on the main HordeSense page.")
+
+    local function Btn(text, width, x, onClick)
+        local b = CreateFrame("Button", nil, bp, "UIPanelButtonTemplate")
+        b:SetSize(width, 24)
+        b:SetPoint("TOPLEFT", about, "BOTTOMLEFT", x, -12)
+        b:SetText(text)
+        b:SetScript("OnClick", onClick)
+        return b
+    end
+    Btn("Add player", 110, 0, function() HS.BLAskName() end)
+    Btn("Send my list to group", 170, 116, function() HS.BLSend() end)
+    Btn("Clear list", 100, 292, function() HS.BLAskClear() end)
+    Btn("Test KOS alert", 120, 398, function() HS.RunKosTest() end)
+
+    -- columns: name, note, last seen, times seen, then two buttons
+    local COLS = { { "Name", 0, 105 }, { "Note", 110, 200 }, { "Last seen", 315, 125 }, { "Seen", 445, 35 } }
+    for _, c in ipairs(COLS) do
+        local fs = bp:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+        fs:SetPoint("TOPLEFT", about, "BOTTOMLEFT", c[2] + 4, -48)
+        fs:SetText(c[1])
+    end
+    local count = bp:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+    count:SetPoint("TOPLEFT", about, "BOTTOMLEFT", 490, -48)
+
+    local sf = CreateFrame("ScrollFrame", "HordeSenseBlacklistScroll", bp, "UIPanelScrollFrameTemplate")
+    sf:SetPoint("TOPLEFT", about, "BOTTOMLEFT", 0, -64)
+    sf:SetPoint("BOTTOMRIGHT", bp, "BOTTOMRIGHT", -30, 12)
+    local child = CreateFrame("Frame", nil, sf)
+    child:SetSize(610, 20)
+    sf:SetScrollChild(child)
+    local empty = child:CreateFontString(nil, "ARTWORK", "GameFontDisable")
+    empty:SetPoint("TOPLEFT", 4, -8)
+    empty:SetText("Your blacklist is empty.")
+
+    local function Ago(t)
+        if not t or t == 0 then return "never" end
+        local d = time() - t
+        if d < 60 then return "just now" end
+        if d < 3600 then return math.floor(d / 60) .. "m ago" end
+        if d < 86400 then return math.floor(d / 3600) .. "h ago" end
+        return math.floor(d / 86400) .. "d ago"
+    end
+
+    local lines = {}
+    local function Line(i)
+        local l = lines[i]
+        if l then return l end
+        l = CreateFrame("Frame", nil, child)
+        l:SetSize(610, 22)
+        l:SetPoint("TOPLEFT", 0, -(i - 1) * 24)
+        l.bg = l:CreateTexture(nil, "BACKGROUND")
+        l.bg:SetAllPoints()
+        l.bg:SetColorTexture(1, 1, 1, (i % 2 == 0) and 0.04 or 0.08)
+        l.cells = {}
+        for n, c in ipairs(COLS) do
+            local fs = l:CreateFontString(nil, "ARTWORK", n == 1 and "GameFontNormal" or "GameFontHighlightSmall")
+            fs:SetPoint("LEFT", c[2] + 4, 0)
+            fs:SetWidth(c[3])
+            fs:SetJustifyH("LEFT")
+            fs:SetWordWrap(false)
+            l.cells[n] = fs
+        end
+        l.cells[1]:SetTextColor(1, 0.35, 0.3)
+        l.edit = CreateFrame("Button", nil, l, "UIPanelButtonTemplate")
+        l.edit:SetSize(52, 20)
+        l.edit:SetPoint("LEFT", 485, 0)
+        l.edit:SetText("Note")
+        l.edit:SetScript("OnClick", function(self) HS.BLAskNote(self:GetParent().name) end)
+        l.del = CreateFrame("Button", nil, l, "UIPanelButtonTemplate")
+        l.del:SetSize(66, 20)
+        l.del:SetPoint("LEFT", 541, 0)
+        l.del:SetText("Remove")
+        l.del:SetScript("OnClick", function(self) HS.BLAskRemove(self:GetParent().name) end)
+        -- the full note and where it came from, on hover
+        l:EnableMouse(true)
+        l:SetScript("OnEnter", function(self)
+            local e = db.blacklist[self.name or ""]
+            if not e then return end
+            GameTooltip:SetOwner(self, "ANCHOR_TOPLEFT")
+            GameTooltip:AddLine(self.name, 1, 0.35, 0.3)
+            if e.note and e.note ~= "" then GameTooltip:AddLine(e.note, 1, 1, 1, true) end
+            if e.added then GameTooltip:AddLine("Added " .. date("%Y-%m-%d", e.added)
+                .. (e.from and (" from " .. e.from .. "'s list") or ""), 0.7, 0.7, 0.7) end
+            if e.last and e.last > 0 then
+                GameTooltip:AddLine(("Last seen %s%s%s"):format(date("%Y-%m-%d %H:%M", e.last),
+                    e.zone and (" in " .. e.zone) or "", e.by and (", spotted by " .. e.by) or ""), 0.7, 0.7, 0.7, true)
+            end
+            GameTooltip:Show()
+        end)
+        l:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        lines[i] = l
+        return l
+    end
+
+    -- most recently seen first, then most recently added
+    local order = {}
+    local function Recent(a, b)
+        local ea, eb = db.blacklist[a], db.blacklist[b]
+        local la, lb = ea.last or 0, eb.last or 0
+        if la ~= lb then return la > lb end
+        if (ea.added or 0) ~= (eb.added or 0) then return (ea.added or 0) > (eb.added or 0) end
+        return a < b
+    end
+
+    function HS.BLRefresh()
+        if not db or not bp:IsVisible() then return end
+        wipe(order)
+        for name in pairs(db.blacklist) do order[#order + 1] = name end
+        table.sort(order, Recent)
+        for i, name in ipairs(order) do
+            local e = db.blacklist[name]
+            local l = Line(i)
+            l.name = name
+            l.cells[1]:SetText(name)
+            local note = e.note or ""
+            if e.from then note = note .. (note ~= "" and " " or "") .. "|cff888888(from " .. e.from .. ")|r" end
+            l.cells[2]:SetText(note)
+            l.cells[3]:SetText(Ago(e.last) .. ((e.last or 0) > 0 and e.zone and (", " .. e.zone) or ""))
+            l.cells[4]:SetText(e.count or 0)
+            l:Show()
+        end
+        for i = #order + 1, #lines do lines[i]:Hide() end
+        empty:SetShown(#order == 0)
+        count:SetText(#order > 0 and (#order .. (#order == 1 and " player" or " players")) or "")
+        child:SetHeight(math.max(20, #order * 24))
+    end
+    bp:SetScript("OnShow", HS.BLRefresh)
+
+    if settingsCategory and Settings.RegisterCanvasLayoutSubcategory then
+        local ok, sub = pcall(Settings.RegisterCanvasLayoutSubcategory, settingsCategory, bp, "Blacklist")
+        if ok then HS.blCategory = sub end
+    elseif InterfaceOptions_AddCategory then
+        InterfaceOptions_AddCategory(bp)
+    end
+
+    function HS.OpenBlacklist()
+        if HS.blCategory and Settings.OpenToCategory then
+            Settings.OpenToCategory(HS.blCategory:GetID())
+        elseif InterfaceOptionsFrame_OpenToCategory and not settingsCategory then
+            InterfaceOptionsFrame_OpenToCategory(bp)
+            InterfaceOptionsFrame_OpenToCategory(bp)
+        else
+            OpenSettings()
+        end
+    end
+end
+HS.InitBlacklistPage()
+
+
+----------------------------------------------------------------------
 -- Slash commands
 ----------------------------------------------------------------------
 SLASH_HORDESENSE1 = "/hordesense"
 SLASH_HORDESENSE2 = "/hs"
 SlashCmdList.HORDESENSE = function(msg)
+    -- blacklist commands keep their case (names and notes)
+    local first, rest = (msg or ""):match("^%s*(%S*)%s*(.-)$")
+    first = (first or ""):lower()
+    if first == "bl" or first == "blacklist" or first == "kos" then
+        HS.BLSlash(rest)
+        return
+    end
     local cmd, arg = (msg or ""):lower():match("^(%S*)%s*(.-)$")
     if cmd == "on" or cmd == "off" then
         db.enabled = (cmd == "on")
@@ -2579,6 +3258,8 @@ SlashCmdList.HORDESENSE = function(msg)
         HS.RunSharedTest()
     elseif cmd == "test" and arg == "targeted" then
         HS.RunTargetedTest()
+    elseif cmd == "test" and arg == "kos" then
+        HS.RunKosTest()
     elseif cmd == "test" then
         RunTest()
     elseif cmd == "debug" then
@@ -2589,7 +3270,8 @@ SlashCmdList.HORDESENSE = function(msg)
     elseif cmd == "config" or cmd == "options" then
         OpenSettings()
     else
-        Print("/hs on | off | sound | chat | test | test party | test targeted | config | debug | faction horde or alliance")
+        Print("/hs on | off | sound | chat | test | test party | test targeted | test kos | config | debug | faction horde or alliance")
+        Print("blacklist: /hs bl | bl add [Name] [note] | bl remove [Name] | bl list | bl send | bl clear")
         Print(("status: %s, sound %s, counting %s"):format(
             db.enabled and "on" or "off", db.sound and "on" or "off", db.faction))
     end

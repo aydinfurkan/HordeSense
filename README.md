@@ -32,6 +32,15 @@ Addons are allowed to read *your own* map position. So every party or raid membe
 
 Hover the counter to see which group members run HordeSense and are sharing with you. Sightings go to your party/raid only (not your guild), update every second when something changes, and expire after 10 seconds. Sightings from another zone are listed in the tooltip but not counted. Both sending and showing can be turned off in the settings.
 
+## Blacklist (kill on sight)
+
+Keep a list of Horde players you never want to miss:
+
+- **Add someone:** right-click their row in the HordeSense list and pick "Add to blacklist", type `/hs bl add Name`, or `/hs bl add` with them targeted. A box asks for an optional note ("camped me at Crossroads"). `/hs bl add Name some note` adds them with that note straight away. Remove them the same ways (`/hs bl remove Name`).
+- **KOS warning:** when a blacklisted player comes near you, a banner says "KOS: Gorzak (Rogue 60) is nearby" with your note under it, a chat line repeats it, and its own sound plays. Turn it off or pick another sound (or None) in the options. Their row in the list gets a red skull either way.
+- **Blacklist page:** Options > AddOns > HordeSense > Blacklist lists every player with your note, when you last saw them (and where) and how many times. Edit notes, remove players or clear the list there. The list is saved per account, so all your characters share it.
+- **Your group:** when a party or raid member running HordeSense spots a player on your blacklist, you get the KOS warning too ("spotted by ..."). "Send my list to group" (or `/hs bl send`) offers your list to your party/raid; each member gets a popup and chooses to accept or ignore it. Accepting adds the players they don't have yet and keeps their own notes. Nothing goes to your guild or public channels.
+
 ## Settings
 
 Open Options > AddOns > HordeSense (or `/hs config`, or right-click the counter): turn the addon on or off, the sound on or off, group sharing on or off, lock the counter, hide it while no Horde players are nearby (off by default), hide everything in dungeons and raids (on by default), choose its size and icon, reset its position, or fire a test alert or a test group sighting. Drag the counter to move it.
@@ -46,6 +55,8 @@ Open Options > AddOns > HordeSense (or `/hs config`, or right-click the counter)
 - `/hs test` shows a fake alert so you can see how it looks
 - `/hs test party` shows a fake group sighting
 - `/hs test targeted` shows a fake "targeted by" banner and eye
+- `/hs test kos` shows a fake KOS banner
+- `/hs bl` opens the blacklist page; `/hs bl add [Name] [note]`, `/hs bl remove [Name]`, `/hs bl list`, `/hs bl send`, `/hs bl clear`
 - `/hs faction alliance` (or `horde`) changes which faction to warn about
 
 ## Install
