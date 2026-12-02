@@ -16,26 +16,26 @@ local DEFAULTS = {
     enabled = true,
     faction = "Horde",      -- faction to warn about
     sound = true,
-    soundId = 8959,         -- alert sound (a game sound kit id)
+    soundId = 6674,         -- alert sound (a game sound kit id): bell toll
     chat = false,           -- print a chat line for each new player (/hs chat)
     soundCooldown = 0,      -- (no longer used: every new player gets a sound)
     memory = 60,            -- seconds before the same player triggers a sound again
     autoNameplates = true,  -- keep enemy nameplates on: they are how we see players
     locked = false,         -- bar can't be dragged
-    scale = 1,              -- counter size (mouse wheel over it)
+    scale = 30 / 26,        -- counter size: 30 px
     partyTargets = true,    -- clickable buttons for party members' targets
     plateCount = true,      -- number beside enemy nameplates: how many of us target them
     targetBanner = true,    -- centre-screen warning + sound when an enemy player targets me
     targetEye = true,       -- eye + count on the counter: enemy players targeting me now
-    icon = "logo",          -- counter icon: logo, banner, skull, eye, swords
-    background = "dark",    -- list background: none, dark, tooltip, stone, marble
-    boxType = 1,
+    icon = "skull",         -- counter icon: logo, banner, skull, eye, swords
+    background = "stone",   -- list background: none, dark, tooltip, stone, marble
+    boxType = 3,            -- 1 count only, 3 full list
     shake = true,           -- shake the number at +10 enemies
     breathe = false,        -- background slowly pulses in the threat colour
     flash = true,           -- panel flashes red when a new Horde player shows up
     pop = true,             -- number pops when the count goes up
     fadeIn = true,          -- new rows slide and fade in
-    lowPulse = true,        -- rows pulse when that enemy is under 25% health            -- 1 count only, 2 count + levels, 3 levels + classes (+ target rows)
+    lowPulse = true,        -- rows pulse when that enemy is under 25% health
     share = true,           -- send my sightings to group HordeSense users
     showShared = true,      -- show sightings from group HordeSense users
 }
@@ -2390,6 +2390,19 @@ local BG_CHOICES = {
 Header("General")
 AddCheck("enabled", "Enable HordeSense", function(v) db.enabled = v ApplyPartyDrivers() end)
 AddCheck("locked", "Lock the counter in place", function(v) db.locked = v end)
+-- every setting back to the defaults (the counter keeps its place)
+Button("Reset to default settings", 200, subtitle, 0, Y - 4, function()
+    if InCombatLockdown() then Print("can't reset settings in combat") return end
+    for k, v in pairs(DEFAULTS) do db[k] = v end
+    ApplyScale()
+    ApplyBackground()
+    ApplyPartyDrivers()
+    UpdateBar()
+    local onShow = page:GetScript("OnShow")
+    if onShow then onShow(page) end
+    Print("settings reset to defaults")
+end)
+Y = Y - 34
 
 -- Alerts
 Header("Alert")
@@ -2444,7 +2457,7 @@ Dropdown("Background", BG_CHOICES,
 Button("Reset position", 160, subtitle, 0, Y - 4, function()
     if InCombatLockdown() then return end
     db.barPoint = nil
-    db.scale = 1
+    db.scale = DEFAULTS.scale
     bar:ClearAllPoints()
     bar:SetPoint("TOP", Minimap, "BOTTOM", 0, -24)
     ApplyScale()
