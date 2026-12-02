@@ -41,6 +41,10 @@ Keep a list of Horde players you never want to miss:
 - **Blacklist page:** Options > AddOns > HordeSense > Blacklist lists every player with your note, when you last saw them (and where) and how many times. Edit notes, remove players or clear the list there. The list is saved per account, so all your characters share it.
 - **Your group:** when a party or raid member running HordeSense spots a player on your blacklist, you get the KOS warning too ("spotted by ..."). "Send my list to group" (or `/hs bl send`) offers your list to your party/raid; each member gets a popup and chooses to accept or ignore it. Accepting adds the players they don't have yet and keeps their own notes. Nothing goes to your guild or public channels.
 
+## History
+
+Options > AddOns > HordeSense > History (or `/hs history`) lists every Horde player you met, newest first: when, where, their level and class. Meeting the same player again after a minute away is a new line. The last 300 are kept and shared by all your characters. Blacklisted players have a red skull, and each line has a button to add that player to your blacklist (or remove them). "Clear history" empties it without touching the blacklist.
+
 ## Settings
 
 Open Options > AddOns > HordeSense (or `/hs config`, or right-click the counter): turn the addon on or off, the sound on or off, group sharing on or off, lock the counter, hide it while no Horde players are nearby (off by default), hide everything in dungeons and raids (on by default), choose its size and icon, reset its position, or fire a test alert or a test group sighting. Drag the counter to move it.
@@ -56,6 +60,7 @@ Open Options > AddOns > HordeSense (or `/hs config`, or right-click the counter)
 - `/hs test party` shows a fake group sighting
 - `/hs test targeted` shows a fake "targeted by" banner and eye
 - `/hs test kos` shows a fake KOS banner
+- `/hs history` opens the history page
 - `/hs bl` opens the blacklist page; `/hs bl add [Name] [note]`, `/hs bl remove [Name]`, `/hs bl list`, `/hs bl send`, `/hs bl clear`
 - `/hs faction alliance` (or `horde`) changes which faction to warn about
 

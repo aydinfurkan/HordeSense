@@ -1670,6 +1670,7 @@ local function Alert(guid, name, unit)
 
     if isNew then
         flashAt = now
+        e.hist = nil   -- a new encounter: a new line in the history
         -- one sound per new player; a group gives one sound each, played
         -- in a row so they don't overlap into one
         if db.sound then QueueSounds(1) end
@@ -1714,6 +1715,7 @@ local function CheckUnit(unit, isPlate)
             }
         end
     end
+    if e and not e.fake and HS.On() then HS.HistNote(e) end
 end
 
 -- Rescan every nameplate a few times a second, so a player is never missed
@@ -1906,6 +1908,7 @@ HS:SetScript("OnEvent", function(_, event, arg1, ...)
         db = HordeSenseDB
         -- not in DEFAULTS, so "Reset to default settings" never empties it
         if type(db.blacklist) ~= "table" then db.blacklist = {} end
+        if type(db.history) ~= "table" then db.history = {} end
         if not db.simpleUI then   -- one-time switch to the simpler defaults
             db.chat = false
             db.simpleUI = true
@@ -2271,6 +2274,7 @@ function HS.InitBlacklist()
     -- Settings page refresh (defined with the page further down)
     local function Changed()
         if HS.BLRefresh then HS.BLRefresh() end
+        if HS.HistRefresh then HS.HistRefresh() end
     end
 
     function HS.BLAdd(name, note, quiet)
@@ -2942,7 +2946,8 @@ Dropdown("Blacklist sound", SOUNDS,
     function() return db and (db.kosSoundId or 8459) end,
     function(v) if db then db.kosSoundId = v; if v ~= 0 then PlaySound(v, "Master") end end end)
 Button("Open blacklist", 160, subtitle, 0, Y - 4, function() if HS.OpenBlacklist then HS.OpenBlacklist() end end)
-Button("Test KOS alert", 160, subtitle, 170, Y - 4, function() HS.RunKosTest() end)
+Button("Open history", 160, subtitle, 170, Y - 4, function() if HS.OpenHistory then HS.OpenHistory() end end)
+Button("Test KOS alert", 160, subtitle, 340, Y - 4, function() HS.RunKosTest() end)
 Y = Y - 34
 
 -- Group and targets
@@ -3225,6 +3230,184 @@ function HS.InitBlacklistPage()
 end
 HS.InitBlacklistPage()
 
+----------------------------------------------------------------------
+-- History: every Horde player you met, newest first. One line per
+-- encounter (meeting the same player again after the memory time is a
+-- new line), the last HIST_MAX kept, saved per account like the blacklist.
+--   db.history[i] = { name, t (time()), zone, level, class, classTag }
+----------------------------------------------------------------------
+function HS.InitHistory()
+    local HIST_MAX = 300
+
+    -- from CheckUnit: start the line for a new encounter, or fill in
+    -- level and class once the game hands them out
+    function HS.HistNote(e)
+        local name = e.name
+        if not name or name == "?" or not db.history then return end
+        local d = e.details or NO_DETAILS
+        local h = e.hist
+        if not h then
+            local zone = GetZoneText and GetZoneText()
+            h = { name = name, t = time(), zone = (Usable(zone) and zone ~= "") and zone or nil }
+            e.hist = h
+            local list = db.history
+            list[#list + 1] = h
+            while #list > HIST_MAX do table.remove(list, 1) end
+        elseif h.level and h.classTag then
+            return
+        end
+        h.level = h.level or (Usable(d.level) and d.level or nil)
+        h.class = h.class or d.class
+        h.classTag = h.classTag or d.classTag
+        if HS.HistRefresh then HS.HistRefresh() end
+    end
+
+    local hp = CreateFrame("Frame")
+    hp.name = "History"
+    hp.parent = "HordeSense"
+    hp:Hide()
+    local head = hp:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+    head:SetPoint("TOPLEFT", 16, -16)
+    head:SetText("HordeSense: History")
+    local about = hp:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    about:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -8)
+    about:SetWidth(580)
+    about:SetJustifyH("LEFT")
+    about:SetText(("Every Horde player you met, newest first: when, where, their level and class. Meeting "
+        .. "the same player again after a minute away is a new line. The last %d are kept, shared by all "
+        .. "your characters. A red skull marks players on your blacklist."):format(HIST_MAX))
+    local clear = CreateFrame("Button", nil, hp, "UIPanelButtonTemplate")
+    clear:SetSize(120, 24)
+    clear:SetPoint("TOPLEFT", about, "BOTTOMLEFT", 0, -12)
+    clear:SetText("Clear history")
+    StaticPopupDialogs.HORDESENSE_HIST_CLEAR = {
+        text = "Clear your HordeSense history (%s lines)? Your blacklist stays.",
+        button1 = YES or "Yes", button2 = NO or "No",
+        OnAccept = function() wipe(db.history) HS.HistRefresh() end,
+        timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+    }
+    clear:SetScript("OnClick", function()
+        if #db.history > 0 then StaticPopup_Show("HORDESENSE_HIST_CLEAR", #db.history) end
+    end)
+    local count = hp:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+    count:SetPoint("LEFT", clear, "RIGHT", 12, 0)
+
+    -- columns: when, name, level, class, zone, then the blacklist button
+    local COLS = { { "When", 0, 70 }, { "Name", 75, 120 }, { "Level", 200, 40 }, { "Class", 245, 80 },
+        { "Zone", 330, 150 } }
+    for _, c in ipairs(COLS) do
+        local fs = hp:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+        fs:SetPoint("TOPLEFT", about, "BOTTOMLEFT", c[2] + 4, -48)
+        fs:SetText(c[1])
+    end
+    local sf = CreateFrame("ScrollFrame", "HordeSenseHistoryScroll", hp, "UIPanelScrollFrameTemplate")
+    sf:SetPoint("TOPLEFT", about, "BOTTOMLEFT", 0, -64)
+    sf:SetPoint("BOTTOMRIGHT", hp, "BOTTOMRIGHT", -30, 12)
+    local child = CreateFrame("Frame", nil, sf)
+    child:SetSize(610, 20)
+    sf:SetScrollChild(child)
+    local empty = child:CreateFontString(nil, "ARTWORK", "GameFontDisable")
+    empty:SetPoint("TOPLEFT", 4, -8)
+    empty:SetText("Nobody yet. Horde players you meet show up here.")
+
+    local function Ago(t)
+        local d = time() - (t or 0)
+        if d < 60 then return "just now" end
+        if d < 3600 then return math.floor(d / 60) .. "m ago" end
+        if d < 86400 then return math.floor(d / 3600) .. "h ago" end
+        return math.floor(d / 86400) .. "d ago"
+    end
+
+    local lines = {}
+    local function Line(i)
+        local l = lines[i]
+        if l then return l end
+        l = CreateFrame("Frame", nil, child)
+        l:SetSize(610, 20)
+        l:SetPoint("TOPLEFT", 0, -(i - 1) * 22)
+        l.bg = l:CreateTexture(nil, "BACKGROUND")
+        l.bg:SetAllPoints()
+        l.bg:SetColorTexture(1, 1, 1, (i % 2 == 0) and 0.04 or 0.08)
+        l.cells = {}
+        for n, c in ipairs(COLS) do
+            local fs = l:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+            fs:SetPoint("LEFT", c[2] + 4, 0)
+            fs:SetWidth(c[3])
+            fs:SetJustifyH("LEFT")
+            fs:SetWordWrap(false)
+            l.cells[n] = fs
+        end
+        l.bl = CreateFrame("Button", nil, l, "UIPanelButtonTemplate")
+        l.bl:SetSize(110, 18)
+        l.bl:SetPoint("LEFT", 492, 0)
+        l.bl:SetScript("OnClick", function(self)
+            local name = self:GetParent().name
+            if HS.IsKos(name) then HS.BLAskRemove(name) else HS.BLAskNote(name) end
+        end)
+        l:EnableMouse(true)
+        l:SetScript("OnEnter", function(self)
+            local h = self.h
+            if not h then return end
+            GameTooltip:SetOwner(self, "ANCHOR_TOPLEFT")
+            GameTooltip:AddLine(h.name, 1, 1, 1)
+            GameTooltip:AddLine(date("%Y-%m-%d %H:%M", h.t) .. (h.zone and (" in " .. h.zone) or ""), 0.7, 0.7, 0.7)
+            local e = db.blacklist[h.name]
+            if e then
+                GameTooltip:AddLine(HS.KOS_ICON .. " on your blacklist", 1, 0.3, 0.3)
+                if e.note and e.note ~= "" then GameTooltip:AddLine(e.note, 1, 1, 1, true) end
+            end
+            GameTooltip:Show()
+        end)
+        l:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        lines[i] = l
+        return l
+    end
+
+    function HS.HistRefresh()
+        if not db or not db.history or not hp:IsVisible() then return end
+        local list, n = db.history, #db.history
+        for i = 1, n do
+            local h = list[n - i + 1]   -- newest first
+            local l = Line(i)
+            l.h, l.name = h, h.name
+            local kos = HS.IsKos(h.name)
+            local c = h.classTag and RAID_CLASS_COLORS and RAID_CLASS_COLORS[h.classTag]
+            l.cells[1]:SetText(Ago(h.t))
+            l.cells[2]:SetText((kos and HS.KOS_ICON or "") .. (c and ("|cff%02x%02x%02x"):format(c.r * 255,
+                c.g * 255, c.b * 255) or "|cffffffff") .. h.name .. "|r")
+            l.cells[3]:SetText(h.level and (h.level > 0 and h.level or "??") or "")
+            l.cells[4]:SetText(h.class or "")
+            l.cells[5]:SetText(h.zone or "")
+            l.bl:SetText(kos and "Remove from list" or "Add to blacklist")
+            l:Show()
+        end
+        for i = n + 1, #lines do lines[i]:Hide() end
+        empty:SetShown(n == 0)
+        count:SetText(n > 0 and (n .. (n == 1 and " encounter" or " encounters")) or "")
+        child:SetHeight(math.max(20, n * 22))
+    end
+    hp:SetScript("OnShow", HS.HistRefresh)
+
+    if settingsCategory and Settings.RegisterCanvasLayoutSubcategory then
+        local ok, sub = pcall(Settings.RegisterCanvasLayoutSubcategory, settingsCategory, hp, "History")
+        if ok then HS.histCategory = sub end
+    elseif InterfaceOptions_AddCategory then
+        InterfaceOptions_AddCategory(hp)
+    end
+
+    function HS.OpenHistory()
+        if HS.histCategory and Settings.OpenToCategory then
+            Settings.OpenToCategory(HS.histCategory:GetID())
+        elseif InterfaceOptionsFrame_OpenToCategory and not settingsCategory then
+            InterfaceOptionsFrame_OpenToCategory(hp)
+            InterfaceOptionsFrame_OpenToCategory(hp)
+        else
+            OpenSettings()
+        end
+    end
+end
+HS.InitHistory()
+
 
 ----------------------------------------------------------------------
 -- Slash commands
@@ -3267,10 +3450,12 @@ SlashCmdList.HORDESENSE = function(msg)
     elseif cmd == "clicks" then
         clickDebug = not clickDebug
         Print("click report " .. (clickDebug and "on: click a row and look at chat" or "off"))
+    elseif cmd == "history" or cmd == "log" then
+        if HS.OpenHistory then HS.OpenHistory() end
     elseif cmd == "config" or cmd == "options" then
         OpenSettings()
     else
-        Print("/hs on | off | sound | chat | test | test party | test targeted | test kos | config | debug | faction horde or alliance")
+        Print("/hs on | off | sound | chat | test | test party | test targeted | test kos | history | config | debug | faction horde or alliance")
         Print("blacklist: /hs bl | bl add [Name] [note] | bl remove [Name] | bl list | bl send | bl clear")
         Print(("status: %s, sound %s, counting %s"):format(
             db.enabled and "on" or "off", db.sound and "on" or "off", db.faction))
