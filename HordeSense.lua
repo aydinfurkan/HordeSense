@@ -2825,11 +2825,10 @@ local subtitle = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"
 subtitle:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)
 subtitle:SetWidth(560)
 subtitle:SetJustifyH("LEFT")
-subtitle:SetText("Counts Horde players near you and plays a sound when a new one shows up. Hover the counter for details, drag it to move it, right-click it to open this page.")
+subtitle:SetText("")
 
 -- Layout cursor: each Header/AddCheck/Dropdown goes below the last one.
--- Layout (UX pass): short labels with a grey hint under them where needed,
--- one row per alert (switch, sound, test), and the reset buttons at the
+-- Layout (UX pass): short labels, one row per alert (switch, sound, test), and the reset buttons at the
 -- bottom, away from the everyday switches.
 local Y = -14
 local function Header(text)
@@ -2860,16 +2859,6 @@ local function AddCheck(key, label, onChange, x)
     Y = Y - 26
     return cb
 end
--- a grey line explaining the setting above it
-function HS.Hint(text)
-    local fs = panel:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-    fs:SetPoint("TOPLEFT", subtitle, "BOTTOMLEFT", 30, Y + 5)
-    fs:SetWidth(530)
-    fs:SetJustifyH("LEFT")
-    fs:SetText(text)
-    Y = Y - 14
-end
-
 local function Button(text, width, anchor, x, y, onClick)
     local b = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
     b:SetWidth(width)
@@ -2969,7 +2958,6 @@ AddCheck("locked", "Lock the counter in place", function(v) db.locked = v end, 2
 AddCheck("hideEmpty", "Hide when nobody is near", function(v) db.hideEmpty = v UpdateBar() end)
 AddCheck("hideInstance", "Hide in dungeons and raids",
     function(v) db.hideInstance = v ApplyPartyDrivers() UpdateBar() end, 290)
-HS.Hint("In dungeons and raids HordeSense pauses completely: no counter, list or alerts.")
 
 -- Alerts
 Header("Alerts")
@@ -2982,7 +2970,6 @@ end
 HS.AlertRow("sound", "New Horde player nearby", "soundId", 8959, function() RunTest() end)
 HS.AlertRow("targetBanner", "A Horde player targets me", "targetSoundId", 8959, function() HS.RunTargetedTest() end)
 HS.AlertRow("kosAlert", "Blacklisted player nearby", "kosSoundId", 8459, function() HS.RunKosTest() end)
-HS.Hint("Targeted and blacklist alerts show a banner in the middle of the screen. Pick None to keep the banner silent.")
 AddCheck("targetEye", "Show an eye on players targeting me", function(v)
     db.targetEye = v
     UpdateBar()
@@ -2994,7 +2981,6 @@ AddCheck("share", "Share sightings with my party or raid", function(v)
     db.share = v
     db.showShared = v
 end)
-HS.Hint("Group members running HordeSense see who you see, and you see who they see. Never your guild.")
 AddCheck("partyTargets", "Show who my group targets", function(v)
     db.partyTargets = v
     ApplyPartyDrivers()
@@ -3005,8 +2991,6 @@ Y = Y - 30
 
 -- Blacklist and history: their own pages
 Header("Blacklist and history")
-HS.Hint("Right-click a player in the list, or type /hs bl add Name, to blacklist them.")
-Y = Y + 2
 Button("Open blacklist", 160, subtitle, 0, Y - 2, function() if HS.OpenBlacklist then HS.OpenBlacklist() end end)
 Button("Open history", 160, subtitle, 170, Y - 2, function() if HS.OpenHistory then HS.OpenHistory() end end)
 Y = Y - 30
@@ -3118,10 +3102,7 @@ function HS.InitBlacklistPage()
     about:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -8)
     about:SetWidth(580)
     about:SetJustifyH("LEFT")
-    about:SetText("Players on this list get a red skull in the HordeSense list, and a KOS warning with its own "
-        .. "sound when they come near you or a group member running HordeSense spots them. Add someone by "
-        .. "right-clicking their row in the list, with /hs bl add Name, or /hs bl add with them targeted. "
-        .. "All your characters share this list. The KOS warning and its sound are on the main HordeSense page.")
+    about:SetText("")
 
     local function Btn(text, width, x, onClick)
         local b = CreateFrame("Button", nil, bp, "UIPanelButtonTemplate")
@@ -3316,9 +3297,7 @@ function HS.InitHistory()
     about:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -8)
     about:SetWidth(580)
     about:SetJustifyH("LEFT")
-    about:SetText(("Every Horde player you met, newest first: when, where, their level and class. Meeting "
-        .. "the same player again after a minute away is a new line. The last %d are kept, shared by all "
-        .. "your characters. A red skull marks players on your blacklist."):format(HIST_MAX))
+    about:SetText("")
     local clear = CreateFrame("Button", nil, hp, "UIPanelButtonTemplate")
     clear:SetSize(120, 24)
     clear:SetPoint("TOPLEFT", about, "BOTTOMLEFT", 0, -12)
