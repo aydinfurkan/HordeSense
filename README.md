@@ -43,7 +43,7 @@ Keep a list of Horde players you never want to miss:
 
 ## History
 
-Options > AddOns > HordeSense > History (or `/hs history`) lists every Horde player you met, newest first: when, where, their level and class. Meeting the same player again after a minute away is a new line. The last 300 are kept and shared by all your characters. Blacklisted players have a red skull, and each line has a button to add that player to your blacklist (or remove them). "Clear history" empties it without touching the blacklist.
+Options > AddOns > HordeSense > History (or `/hs history`) lists every Horde player you met, newest first: when, where, their level and class. Meeting the same player again after a minute away is a new line. The last 1,000 are kept, 50 per page (Previous/Next), and shared by all your characters. Blacklisted players have a red skull, and each line has a button to add that player to your blacklist (or remove them). "Clear history" empties it without touching the blacklist.
 
 ## Settings
 

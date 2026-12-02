@@ -3257,11 +3257,13 @@ HS.InitBlacklistPage()
 ----------------------------------------------------------------------
 -- History: every Horde player you met, newest first. One line per
 -- encounter (meeting the same player again after the memory time is a
--- new line), the last HIST_MAX kept, saved per account like the blacklist.
+-- new line), the last HIST_MAX kept (shown PER_PAGE at a time), saved per account like the blacklist.
 --   db.history[i] = { name, t (time()), zone, level, class, classTag }
 ----------------------------------------------------------------------
 function HS.InitHistory()
-    local HIST_MAX = 300
+    local HIST_MAX = 1000
+    local PER_PAGE = 50
+    local pageNo = 1
 
     -- from CheckUnit: start the line for a new encounter, or fill in
     -- level and class once the game hands them out
@@ -3313,6 +3315,19 @@ function HS.InitHistory()
     end)
     local count = hp:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
     count:SetPoint("LEFT", clear, "RIGHT", 12, 0)
+    -- paging: newest page first
+    local nextB = CreateFrame("Button", nil, hp, "UIPanelButtonTemplate")
+    nextB:SetSize(70, 22)
+    nextB:SetPoint("TOPLEFT", about, "BOTTOMLEFT", 536, -13)
+    nextB:SetText("Next")
+    local pageText = hp:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    pageText:SetPoint("RIGHT", nextB, "LEFT", -8, 0)
+    local prevB = CreateFrame("Button", nil, hp, "UIPanelButtonTemplate")
+    prevB:SetSize(70, 22)
+    prevB:SetPoint("RIGHT", pageText, "LEFT", -8, 0)
+    prevB:SetText("Previous")
+    prevB:SetScript("OnClick", function() pageNo = pageNo - 1 HS.HistRefresh(true) end)
+    nextB:SetScript("OnClick", function() pageNo = pageNo + 1 HS.HistRefresh(true) end)
 
     -- columns: when, name, level, class, zone, then the blacklist button
     local COLS = { { "When", 0, 70 }, { "Name", 75, 120 }, { "Level", 200, 40 }, { "Class", 245, 80 },
@@ -3386,11 +3401,20 @@ function HS.InitHistory()
         return l
     end
 
-    function HS.HistRefresh()
+    -- toTop: a page change, so start at the top of the new page
+    function HS.HistRefresh(toTop)
         if not db or not db.history or not hp:IsVisible() then return end
-        local list, n = db.history, #db.history
+        local list, total = db.history, #db.history
+        local pages = math.max(1, math.ceil(total / PER_PAGE))
+        pageNo = math.max(1, math.min(pageNo, pages))
+        local first = (pageNo - 1) * PER_PAGE      -- lines skipped, newest first
+        local n = math.min(PER_PAGE, total - first)
+        pageText:SetText(("Page %d of %d"):format(pageNo, pages))
+        if pageNo > 1 then prevB:Enable() else prevB:Disable() end
+        if pageNo < pages then nextB:Enable() else nextB:Disable() end
+        if toTop == true then sf.glideTo = nil sf:SetVerticalScroll(0) end
         for i = 1, n do
-            local h = list[n - i + 1]   -- newest first
+            local h = list[total - first - i + 1]   -- newest first
             local l = Line(i)
             l.h, l.name = h, h.name
             local kos = HS.IsKos(h.name)
@@ -3405,11 +3429,11 @@ function HS.InitHistory()
             l:Show()
         end
         for i = n + 1, #lines do lines[i]:Hide() end
-        empty:SetShown(n == 0)
-        count:SetText(n > 0 and (n .. (n == 1 and " encounter" or " encounters")) or "")
+        empty:SetShown(total == 0)
+        count:SetText(total > 0 and (total .. (total == 1 and " encounter" or " encounters")) or "")
         child:SetHeight(math.max(20, n * 22))
     end
-    hp:SetScript("OnShow", HS.HistRefresh)
+    hp:SetScript("OnShow", function() pageNo = 1 HS.HistRefresh(true) end)
 
     if settingsCategory and Settings.RegisterCanvasLayoutSubcategory then
         local ok, sub = pcall(Settings.RegisterCanvasLayoutSubcategory, settingsCategory, hp, "History")
