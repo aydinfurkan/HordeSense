@@ -355,12 +355,14 @@ local function SaveBarPosition()
     db.barPoint = { "TOP", "BOTTOMLEFT", cx, top }
 end
 
+-- Default spot: the top of the screen, left of the minimap (the author's
+-- own layout), in the counter's units at the default 30 px size. The
+-- counter is clamped to the screen, so smaller screens keep it in view.
+HS.DEFAULT_BAR_POINT = { "TOP", "BOTTOMLEFT", 1430.93, 921.40 }
 local function RestoreBarPosition()
-    if db.barPoint then
-        local p = db.barPoint
-        bar:ClearAllPoints()
-        bar:SetPoint(p[1], UIParent, p[2], p[3], p[4])
-    end
+    local p = db.barPoint or HS.DEFAULT_BAR_POINT
+    bar:ClearAllPoints()
+    bar:SetPoint(p[1], UIParent, p[2], p[3], p[4])
 end
 
 bar:SetScript("OnDragStart", function(self)
@@ -3048,9 +3050,9 @@ Button("Reset counter position", 180, subtitle, 0, Y - 2, function()
     if InCombatLockdown() then return end
     db.barPoint = nil
     db.scale = DEFAULTS.scale
-    bar:ClearAllPoints()
-    bar:SetPoint("TOP", Minimap, "BOTTOM", 0, -24)
     ApplyScale()
+    RestoreBarPosition()
+    PlacePartyFrame()
 end)
 -- every setting back to the defaults (the counter keeps its place; the
 -- blacklist and history stay)
