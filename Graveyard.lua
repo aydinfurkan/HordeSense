@@ -2155,10 +2155,17 @@ end
 -- who can be visited: group members running HordeSense and online friends
 function GY.Visitable()
     local me = UnitName("player")
-    local list, seenNames = { }, { [me or ""] = true }   -- never myself
+    local function norm(n) return (n or ""):match("^[^-]*"):gsub("%s", ""):lower() end
+    local myKey = norm(me)
+    local list, seenNames = {}, {}
+    local function isMe(n)
+        if norm(n) == myKey then return true end
+        local ok, same = pcall(UnitIsUnit, n, "player")
+        return ok and same == true
+    end
     local function add(n, tag)
         local short = n and n:match("^[^-]+")
-        if n and not seenNames[n] and not seenNames[short] then
+        if n and not seenNames[n] and not seenNames[short] and not isMe(n) then
             seenNames[n] = true
             list[#list + 1] = { name = n, tag = tag }
         end
