@@ -922,6 +922,19 @@ local function LayoutRoster(list)
             end
         end
     end
+    -- group sightings that stopped being reported move to recently seen
+    -- too (keeping their orange name and "P" tag)
+    local sharedNow, sharedBefore = HS.sharedPrev or {}, HS.sharedBefore or {}
+    wipe(sharedNow)
+    for _, p in ipairs(extra) do if p.shared then sharedNow[p.name] = p end end
+    if recentFor > 0 then
+        for name, op in pairs(sharedBefore) do
+            if not sharedNow[name] and not present[name] and not leaving[name] then
+                leaving[name] = { p = op, t = now }
+            end
+        end
+    end
+    HS.sharedBefore, HS.sharedPrev = sharedNow, sharedBefore
 
     -- recently seen, newest first, at the very bottom under a heading;
     -- not anyone who is shown above again (e.g. as a group sighting)
@@ -932,13 +945,13 @@ local function LayoutRoster(list)
     wipe(used)
     for _, p in ipairs(extra) do used[p.name] = true end
     for name, l in pairs(leaving) do
-        if not used[name] then recent[#recent + 1] = l end
+        if used[name] then leaving[name] = nil else recent[#recent + 1] = l end
     end
     table.sort(recent, function(a, b) return a.t > b.t end)
     for i = 1, math.min(#recent, HS.RECENT_MAX) do
         local q = {}
         for k, v in pairs(recent[i].p) do q[k] = v end
-        q.unit, q.leavingAt, q.src = nil, recent[i].t, nil
+        q.unit, q.leavingAt = nil, recent[i].t
         extra[#extra + 1] = q
     end
     local hdr = (#extra >= firstRecent) and HS.RECENT_HDR or 0
@@ -1010,7 +1023,10 @@ local shownIcon, iconGrey = false, nil
 local detailW, detailH, detailBelow, backW, backH, barWidth
 local function UpdateBar()
     -- paused, or a box with no list: nothing to fade out
-    if not HS.On() or db.boxType == 1 then wipe(leaving) wipe(shownBefore) end
+    if not HS.On() or db.boxType == 1 then
+        wipe(leaving) wipe(shownBefore)
+        if HS.sharedBefore then wipe(HS.sharedBefore) end
+    end
     if not HS.On() then bar:Hide() HideClickRows() return end
     local list = NearbyList()
     local total, far = #list, RemoteNames()
@@ -1059,13 +1075,14 @@ local function UpdateBar()
 
     for i = 1, #items do items[i]:Hide() end
     -- (the old "count and levels" chips are no longer used)
-    if kind ~= 3 or (total == 0 and far == 0 and not next(leaving) and not next(shownBefore)) then
+    if kind ~= 3 or (total == 0 and far == 0 and not next(leaving) and not next(shownBefore)
+        and not next(HS.sharedBefore or leaving)) then
         for i = 1, #rows do rows[i]:Hide() end
         HideClickRows()
     end
     if kind == 3 then barW = math.max(barW, ROW_W + 12) end
     local listH = 0
-    if kind > 1 and (total > 0 or far > 0 or next(leaving) or next(shownBefore)) then
+    if kind > 1 and (total > 0 or far > 0 or next(leaving) or next(shownBefore) or next(HS.sharedBefore or leaving)) then
         local w, h, count
         if kind == 2 then w, h = LayoutLevels(list) else w, h, count = LayoutRoster(list) end
         w = math.max(w, barW)
@@ -1220,6 +1237,7 @@ HS:SetScript("OnUpdate", function(_, elapsed)
     -- Nobody near, nothing shared and nothing fading out: once the bar
     -- shows that, there is nothing to redraw until something changes.
     if db and not next(seen) and not next(remote) and not next(leaving) and not next(shownBefore)
+        and not next(HS.sharedBefore or leaving)
         and HS.eyeShown == ((db.targetEye and HS.targetedCount) or 0) then
         local on = HS.On() and (db.hideEmpty and 2 or 1) or 0
         if idleDrawn and idleParty == partyRowsShown and idleOn == on and idleFaction == db.faction then

@@ -49,6 +49,14 @@ advance(8) runTimers(GetTime())
 HS.OnAddonMessage("HordeSense", "1;Horde;1413;0.5;0.5;Urk;60:80:R", "PARTY", "Bob-Realm")
 advance(0.6) runTimers(GetTime())
 assert(HordeSenseDB.blacklist.Urk.count == 2 and HordeSenseDB.blacklist.Urk.by == "Bob")
+-- the party sighting shows as a row, then moves to recently seen when it stops
+HS._scripts.OnUpdate(HS, 0.2)
+assert(HS.recentShown == 0, "shared row live " .. tostring(HS.recentShown))
+advance(12) runTimers(GetTime()) HS._scripts.OnUpdate(HS, 0.2) HS._scripts.OnUpdate(HS, 0.2)
+assert(HS.recentShown == 1, "shared row recent " .. tostring(HS.recentShown))
+advance(61) HS._scripts.OnUpdate(HS, 0.2)
+assert(HS.recentShown == 0, "shared recent expired")
+print("SHARED RECENT OK")
 -- send my list
 SENT = {}
 for i = 1, 30 do HordeSenseDB.blacklist["Name" .. string.char(96 + (i % 26) + 1) .. i] = { note = string.rep("x", 90), added = 1, last = 0, count = 0 } end
