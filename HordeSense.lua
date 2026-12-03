@@ -2949,7 +2949,7 @@ local function Dropdown(text, choices, get, set, at)
             elseif dd.SetText then pcall(dd.SetText, dd, name) end
         end
         refreshers[#refreshers + 1] = ShowText
-        return
+        return dd
     end
     if okDD and dd then dd:Hide() end
     local b = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
@@ -2963,6 +2963,7 @@ local function Dropdown(text, choices, get, set, at)
         self:SetText(choices[i][2])
     end)
     refreshers[#refreshers + 1] = function() b:SetText(NameOf(get())) end
+    return b
 end
 
 -- Sizes are the counter's height in pixels (it is 26 px tall at scale 1).
@@ -2987,15 +2988,29 @@ local BG_CHOICES = {
 }
 
 -- One alert per line: its switch, its sound and a button to try it.
+-- Each row sits on its own faint strip so the switch, sound and Test
+-- read as one group; the sound picker greys out while the alert is off.
 function HS.AlertRow(key, label, soundKey, soundDefault, test)
     local y = Y
-    AddCheck(key, label, function(v) db[key] = v end)
-    Dropdown(nil, SOUNDS,
+    local strip = panel:CreateTexture(nil, "BACKGROUND")
+    strip:SetPoint("TOPLEFT", subtitle, "BOTTOMLEFT", -6, y + 2)
+    strip:SetSize(462, 30)
+    strip:SetColorTexture(1, 1, 1, 0.05)
+    local dd
+    local function Sync()
+        if not dd then return end
+        local on = db and db[key] and true or false
+        if dd.SetEnabled then pcall(dd.SetEnabled, dd, on) end
+        dd:SetAlpha(on and 1 or 0.4)
+    end
+    AddCheck(key, label, function(v) db[key] = v Sync() end)
+    dd = Dropdown(nil, SOUNDS,
         function() return db and (db[soundKey] or soundDefault) end,
         function(v) if db then db[soundKey] = v; if v ~= 0 then PlaySound(v, "Master") end end end,
-        { 300, y - 4, 150 })
-    Button("Test", 70, subtitle, 462, y - 2, test)
-    Y = Y - 4
+        { 215, y - 4, 150 })
+    Button("Test", 70, subtitle, 380, y - 2, test)
+    refreshers[#refreshers + 1] = Sync
+    Y = Y - 8
 end
 
 -- General
@@ -3010,7 +3025,7 @@ AddCheck("hideInstance", "Hide in dungeons and raids",
 Header("Alerts")
 do
     local h = panel:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-    h:SetPoint("TOPLEFT", subtitle, "BOTTOMLEFT", 304, Y + 4)
+    h:SetPoint("TOPLEFT", subtitle, "BOTTOMLEFT", 219, Y + 4)
     h:SetText("Sound")
     Y = Y - 8
 end
