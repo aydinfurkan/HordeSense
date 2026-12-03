@@ -390,4 +390,8 @@ slash("test graveyard 100")
 assert(GY.ui.throne:IsShown(), "throne")
 slash("test graveyard")
 assert(not GY.ui.throne:IsShown())
+-- I am never in my own visit list
+HS.UserList = function() return { "Me", "Me-Realm", "Bob" } end
+local vl = GY.Visitable()
+assert(#vl == 1 and vl[1].name == "Bob", "no self in visit list")
 print("GRAVEYARD OK")

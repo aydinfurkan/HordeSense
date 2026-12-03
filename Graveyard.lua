@@ -2140,6 +2140,7 @@ function GY.Visit(name)
     local db = DB()
     if not db or not name or name == "" then return end
     local who = name:match("^[^-]+")
+    if who == UnitName("player") then return end
     asked[who] = GetTime()
     Whisper(("1;%s;gyq"):format(db.faction), name)
     HS.Print(("asking %s for their graveyard..."):format(who))
@@ -2153,9 +2154,14 @@ end
 
 -- who can be visited: group members running HordeSense and online friends
 function GY.Visitable()
-    local list, seenNames = {}, {}
+    local me = UnitName("player")
+    local list, seenNames = { }, { [me or ""] = true }   -- never myself
     local function add(n, tag)
-        if n and not seenNames[n] then seenNames[n] = true list[#list + 1] = { name = n, tag = tag } end
+        local short = n and n:match("^[^-]+")
+        if n and not seenNames[n] and not seenNames[short] then
+            seenNames[n] = true
+            list[#list + 1] = { name = n, tag = tag }
+        end
     end
     for _, n in ipairs(HS.UserList and HS.UserList() or {}) do add(n, "group") end
     if C_FriendList and C_FriendList.GetNumFriends then
