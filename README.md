@@ -19,7 +19,7 @@ Blizzard does not let addons see where enemy players are, and WoW Forever's clie
 - A red number beside an enemy player's nameplate shows how many of you and your group have them targeted (turn it off in the options).
 - When a Horde player targets you, a red "TARGETED BY name (class level)" banner shows in the upper middle of the screen with a raid-warning sound and fades after a few seconds. The same player raises it at most once every 30 seconds.
 - An eye with a number on the counter shows how many Horde players are targeting you right now, and the same eye appears after the name on their row in the list. Only players the game lets addons look at count (enemy nameplates, your target, focus and mouseover), so a stealthed player won't show. Each of these two has its own switch in the options.
-- A player leaves the number as soon as their nameplate goes away. With the Full list box their row moves to a **Recently seen** section at the bottom of the list, greyed, with how long ago they left, and fades out over 1 minute. Change that time (15 seconds to 5 minutes, or Off) with **Recently seen** in the settings.
+- A player leaves the number as soon as their nameplate goes away. With the Full list box their row moves to a **Recently seen** section at the bottom of the list, dimmed and greyed, with how long ago they left, and is removed after 1 minute. Change that time (15 seconds to 5 minutes, or Off) with **Recently seen** in the settings.
 - HordeSense keeps enemy nameplates switched on at their longest range, since nameplates are how it sees players.
 
 ## Group spotting

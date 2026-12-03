@@ -36,7 +36,7 @@ local DEFAULTS = {
     flash = true,           -- panel flashes red when a new Horde player shows up
     pop = true,             -- number pops when the count goes up
     fadeIn = true,          -- new rows slide and fade in
-    recentTime = 60,        -- seconds a player who left stays at the bottom ("Recently seen"), fading out (0 = off)
+    recentTime = 60,        -- seconds a player who left stays at the bottom ("Recently seen"), dimmed (0 = off)
     lowPulse = true,        -- rows pulse when that enemy is under 25% health
     share = true,           -- send my sightings to group HordeSense users
     showShared = true,      -- show sightings from group HordeSense users
@@ -778,15 +778,11 @@ end
 local rows = {}   -- plain rows for players seen during combat
 local clickShown = 0
 -- Players who just left move to a "Recently seen" section at the bottom
--- of the list and fade out over db.recentTime seconds.
+-- of the list, dimmed, for db.recentTime seconds.
 local shownBefore, leaving, appearAt = {}, {}, {}
 function HS.RecentSecs() return (db and tonumber(db.recentTime)) or 0 end
--- recent rows start a bit see-through and fade to nothing
-function HS.RecentAlpha(age)
-    local d = HS.RecentSecs()
-    if d <= 0 then return 0 end
-    return math.max(0, 0.75 * (1 - age / d))
-end
+-- recent rows stay at one dimmed opacity until they are removed
+HS.RECENT_ALPHA = 0.55
 HS.RECENT_MAX = 10   -- at most this many recently seen rows (newest first)
 HS.RECENT_HDR = 16   -- height of the "Recently seen" heading
 
@@ -1162,10 +1158,10 @@ HS:SetScript("OnUpdate", function(_, elapsed)
         if r:IsShown() then
             if not r.protected then
                 -- fade in over half a second while sliding in from the
-                -- left; recently seen rows fade out over db.recentTime
+                -- left; recently seen rows stay dimmed
                 local a, slide = 1, 0
                 if r.fadeOutAt then
-                    a = HS.RecentAlpha(now - r.fadeOutAt)
+                    a = HS.RECENT_ALPHA
                 elseif on and r.fadeAt and now - r.fadeAt < 0.5 then
                     local k = (now - r.fadeAt) / 0.5
                     a, slide = k, 25 * (1 - k)
@@ -3080,7 +3076,7 @@ Dropdown("Counter icon", ICON_CHOICES,
 Dropdown("Background", BG_CHOICES,
     function() return db and (db.background or "dark") end,
     function(v) if db then db.background = v; ApplyBackground(); UpdateBar() end end)
--- players who left fade out at the bottom of the list for this long
+-- players who left stay at the bottom of the list for this long
 Dropdown("Recently seen", {
         { 0, "Off" }, { 15, "15 seconds" }, { 30, "30 seconds" }, { 60, "1 minute" },
         { 120, "2 minutes" }, { 300, "5 minutes" },
