@@ -12,7 +12,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, 'tools', 'out')
-PX, SW, SH, HEAD, EDGE = 2, 320, 200, 86, 6
+PX, SW, SH, HEAD, EDGE = 2, 320, 200, 60, 6
 
 
 def load_atlas():
@@ -169,7 +169,7 @@ def render(level, graves, kills, assists, deaths):
             mi += 1
     rest = len(lst) - 6 - len(med) - len(small) - di
     if rest > 0:
-        text(gd, (SW * PX - 8, 94 * PX), "+%d more graves beyond the fence (see Kills)" % rest, 10, (190, 190, 215, 255), 'ra')
+        pass
     draw_layer({'fx'})
     draw_layer({'side', 'front'})
     for i, g in enumerate(order_big):
@@ -194,48 +194,34 @@ def render(level, graves, kills, assists, deaths):
     if n_graves == 0:
         text(gd, (SW, 140 * PX), "No graves yet.", 13, (190, 190, 215, 255), 'mm')
     img.alpha_composite(scene, (ox, oy))
-    # header
+    # header: level badge, kills / assists / deaths, Visit
     d = ImageDraw.Draw(img)
-    bx, by = EDGE + 8, EDGE + 8
-    d.rectangle((bx, by, bx + 51, by + 51), fill=(242, 191, 51, 255))
-    d.rectangle((bx + 2, by + 2, bx + 49, by + 49), fill=(82, 51, 13, 255))
-    text(d, (bx + 26, by + 22), str(level), 20, (255, 220, 90, 255), 'mm')
-    text(d, (bx + 26, by + 46), "LEVEL", 8, (242, 191, 77, 255), 'ms')
-    tx = bx + 64
-    text(d, (tx, by + 2), "GRAVEYARD", 17, (217, 209, 255, 255))
+    bx, by = EDGE + 8, EDGE + 4
+    d.rectangle((bx, by, bx + 41, by + 41), fill=(242, 191, 51, 255))
+    d.rectangle((bx + 2, by + 2, bx + 39, by + 39), fill=(82, 51, 13, 255))
+    text(d, (bx + 21, by + 21), str(level), 20, (255, 220, 90, 255), 'mm')
     total = kills + assists
-    f = font(11)
-    x = tx
-    for part, col in (("%d kills " % total, (85, 255, 85)), ("(%d killing blows, %d assists)   " % (kills, assists), (153, 170, 153)),
-                      ("%d deaths   " % deaths, (255, 85, 85)), ("%d graves" % n_graves, (217, 217, 230))):
-        text(d, (x, by + 26), part, 11, col + (255,))
-        x += d.textlength(part, font=f)
     lo, hi = (0 if level == 1 else level * level), (level + 1) ** 2
     lit = 20 if level >= 100 else int((total - lo) / (hi - lo) * 20)
-    sy = by + 46
-    d.rectangle((tx - 2, sy - 2, tx + 20 * 12, sy + 9), fill=(10, 8, 15, 255))
     for i in range(20):
-        c = (217, 51, 38) if level >= 100 else (242, 191, 51) if i < lit else (46, 41, 61)
-        d.rectangle((tx + i * 12, sy, tx + i * 12 + 9, sy + 7), fill=c + (255,))
-    msg = "Max level reached" if level >= 100 else "%d / %d kills to level %d" % (total, hi, level + 1)
-    text(d, (tx + 250, sy - 2), msg, 11, (255, 217, 102, 255))
-    nxt = "Every decoration unlocked" if level >= 100 else "Next: " + UN[level][4]
-    text(d, (W - EDGE - 10, HEAD + EDGE - 22), nxt, 11, (255, 208, 96, 255), 'ra')
+        c = (242, 191, 51) if i < lit else (46, 41, 61)
+        y0 = HEAD + EDGE - 9
+        d.rectangle((EDGE + 8 + i * 7, y0, EDGE + 8 + i * 7 + 5, y0 + 3), fill=c + (255,))
+    cy = by + 21
+    for i, (sprite, num, col) in enumerate((('skulls', kills, (102, 255, 102)), ('hand', assists, (166, 230, 166)),
+                                             ('nemesis', deaths, (255, 90, 90)))):
+        x = bx + 42 + 18 + i * 104 + 6
+        w, h, _ = SPR[sprite]
+        sc = min(3, 28 / h)
+        ic = crop(sprite, scale=1).resize((int(w * sc), int(h * sc)), Image.NEAREST)
+        img.alpha_composite(ic, (int(x), int(cy - ic.height / 2)))
+        text(d, (x + ic.width + 8, cy), str(num), 18, col + (255,), 'lm')
+    vx = W - EDGE - 32
+    d.rectangle((vx - 70, EDGE + 16, vx - 1, EDGE + 37), fill=(13, 10, 20, 255))
+    d.rectangle((vx - 68, EDGE + 18, vx - 3, EDGE + 35), fill=(64, 51, 87, 255))
+    text(d, (vx - 35, EDGE + 27), "Visit", 10, (235, 235, 235, 255), 'mm')
     d.rectangle((W - EDGE - 26, EDGE + 6, W - EDGE - 6, EDGE + 26), fill=(120, 20, 20, 255))
     text(d, (W - EDGE - 16, EDGE + 16), "x", 12, (255, 220, 200, 255), 'mm')
-
-    def btn(x1, y, w, h, label, on=False):
-        d.rectangle((x1 - w, y, x1 - 1, y + h - 1), fill=(13, 10, 20, 255))
-        d.rectangle((x1 - w + 2, y + 2, x1 - 3, y + h - 3), fill=(158, 115, 31, 255) if on else (64, 51, 87, 255))
-        text(d, (x1 - w / 2, y + h / 2), label, 10, (235, 235, 235, 255), 'mm')
-        return x1 - w - 4
-    x = W - EDGE - 30
-    x = btn(x, EDGE + 8, 64, 20, "Killed by")
-    x = btn(x, EDGE + 8, 64, 20, "Kills")
-    x = btn(x, EDGE + 8, 80, 20, "Graveyard", True)
-    x = btn(x - 6, EDGE + 8, 18, 20, "+")
-    btn(x + 2, EDGE + 8, 18, 20, "-")
-    btn(W - EDGE - 30, EDGE + 34, 64, 18, "Visit...")
     return img
 
 

@@ -139,7 +139,8 @@ print("TEST DATA OK")
 -- graveyard: kills from the honor message and from a targeted enemy dying,
 -- deaths from who was targeting me, levels = sqrt(kills)
 local GY = HS.GY
-assert(GY and HordeSenseDB.gyTrack and HordeSenseDB.gyChat)
+assert(GY and HordeSenseDB.gyTrack and HordeSenseDB.gyChat == false)
+HordeSenseDB.gyChat = true
 assert(GY.Level(0) == 1 and GY.Level(3) == 1 and GY.Level(4) == 2 and GY.Level(99) == 9 and GY.Level(100) == 10)
 assert(GY.Level(9999) == 99 and GY.Level(10000) == 100 and GY.Level(50000) == 100 and #GY.UNLOCKS == 100)
 assert(GY.HonorName("Gorzak dies, honorable kill Rank: Scout (Estimated Honor Points: 12)") == "Gorzak")
@@ -250,17 +251,24 @@ slash("test graveyard")
 assert(not GY.test)
 GY.frame._scripts.OnUpdate(GY.frame, 0.05)
 slash("gy") assert(not GY.frame:IsShown())
+-- surprise reveal: levels gained since last look appear one by one
+HordeSenseDB.gySeen = 1
+GY.Open(true)
+for _ = 1, 60 do advance(0.1) GY.frame._scripts.OnUpdate(GY.frame, 0.1) end
+assert(HordeSenseDB.gySeen == GY.Level(GY.Total(HordeSenseDB.gyKills, HordeSenseDB.gyAssists)))
 -- pages, field with a crowd, resize
 slash("test graveyard 80")
 assert(#GY.UNLOCKS == 100)
 for t = 1, 3 do GY.ui.tabs[t]._scripts.OnClick(GY.ui.tabs[t]) GY.frame._scripts.OnUpdate(GY.frame, 0.05) end
 GY.ui.page._scripts.OnMouseWheel(GY.ui.page, -1)
-GY.ui.tabs[1]._scripts.OnClick(GY.ui.tabs[1])
+GY.ui.deaths._scripts.OnClick(GY.ui.deaths)
+assert(GY.ui.tab == 1)
 slash("test graveyard")
 -- visiting: Bob asks me, I answer in parts; I ask Bob and get his graveyard
 SENT = {}
 local sentTo = {}
-C_ChatInfo.SendAddonMessage = function(p, m, ch, to) SENT[#SENT+1] = m sentTo[#sentTo+1] = ch .. ":" .. tostring(to) end
+C_ChatInfo.SendAddonMessage = function(p, m, ch, to) if ch == "WHISPER" then SENT[#SENT+1] = m sentTo[#sentTo+1] = ch .. ":" .. tostring(to) end end
+runTimers(GetTime())
 HS.OnAddonMessage("HordeSense", "1;Horde;gyq", "WHISPER", "Bob")
 advance(10) runTimers(GetTime())
 assert(#SENT >= 1 and sentTo[1] == "WHISPER:Bob" and SENT[1]:find("^1;Horde;gy;"), SENT[1])
@@ -274,7 +282,7 @@ assert(SENT[1] == "1;Horde;gyq")
 for i = #answer, 1, -1 do HS.OnAddonMessage("HordeSense", answer[i], "WHISPER", "Bob") end
 assert(GY.visit and GY.visit.who == "Bob" and GY.visit.graves.Gorzak and GY.visit.graves.Gorzak.k == 1, "visit")
 GY.frame._scripts.OnUpdate(GY.frame, 0.05)
-GY.ui.back._scripts.OnClick(GY.ui.back)
+GY.ui.visitBtn._scripts.OnClick(GY.ui.visitBtn)
 assert(not GY.visit)
 HordeSenseDB.gyShare = false
 SENT = {}

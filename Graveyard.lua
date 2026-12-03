@@ -19,7 +19,7 @@ local ART = HS.GY_ART
 local TEX = "Interface\\AddOns\\HordeSense\\Graveyard"
 local PX = 2                    -- screen units per art pixel
 local SW, SH = 320, 200         -- the scene, in art pixels
-local HEAD = 86                 -- header height
+local HEAD = 60                 -- header height
 local EDGE = 6
 local FONT = "Fonts\\FRIZQT__.TTF"
 local MAX_LEVEL = 100
@@ -882,9 +882,6 @@ function GY.Layout()
         end
     end
     for i = d + 1, #pools.dot do pools.dot[i]:Hide() end
-    local rest = #list - idx + 1
-    ui.more:SetText(rest > 0 and ("+%d more graves beyond the fence (see Kills)"):format(rest) or "")
-    ui.empty:SetShown(#list == 0)
 end
 
 ----------------------------------------------------------------------
@@ -953,13 +950,12 @@ function GY.FillPage()
     p.list = list
     local maxOff = math.max(0, #list - PAGE_ROWS)
     p.offset = math.max(0, math.min(p.offset or 0, maxOff))
-    p.title:SetText(killsTab and ("Players you killed: |cffffffff%d|r"):format(#list)
-        or ("Players who killed you: |cffffffff%d|r"):format(#list))
+    p.title:SetText("")
     local h = p.head
     if killsTab then
-        h[3]:SetText("Level / class") h[4]:SetText("Kills") h[5]:SetText("Assists") h[6]:SetText("Deaths")
+        h[3]:SetText("") h[4]:SetText("Kills") h[5]:SetText("Assists") h[6]:SetText("Deaths")
     else
-        h[3]:SetText("Level / class") h[4]:SetText("Killed you") h[5]:SetText("You killed") h[6]:SetText("Last")
+        h[3]:SetText("") h[4]:SetText("Deaths") h[5]:SetText("Kills") h[6]:SetText("")
     end
     local rows = PageRows()
     for i = 1, PAGE_ROWS do
@@ -990,18 +986,15 @@ function GY.FillPage()
         end
     end
     p.empty:SetShown(#list == 0)
-    p.empty:SetText(killsTab and "No kills yet." or "Nobody has killed you yet.")
-    p.scroll:SetText(#list > PAGE_ROWS and ("%d-%d of %d  (mouse wheel)"):format(p.offset + 1,
-        math.min(#list, p.offset + PAGE_ROWS), #list) or "")
+    p.empty:SetText("")
+    p.scroll:SetText("")
 end
 
 local function SetTab(t)
     ui.tab = t
-    for i, b in ipairs(ui.tabs) do b.on:SetShown(i == t) end
+    for _, b in ipairs(ui.tabs) do b.on:SetShown(b.tab == t and t ~= 1) end
     local field = t == 1
     for _, f in pairs(fieldLayers) do f:SetShown(field) end
-    ui.more:SetShown(field)
-    ui.empty:SetShown(false)
     ui.page:SetShown(not field)
     if field then GY.Layout() else GY.FillPage() end
 end
@@ -1076,34 +1069,29 @@ local function Header()
     local level = GY.Level(total)
     ui.level:SetText(tostring(level))
     local v = GY.visit
-    ui.title:SetText(v and (v.who:upper() .. "'S GRAVEYARD") or "GRAVEYARD")
-    ui.back:SetShown(v ~= nil)
-    ui.next:SetShown(v == nil)
-    ui.test:SetShown(GY.test ~= nil and not v)
-    ui.stats:SetText(("|cff55ff55%d kills|r |cff99aa99(%d killing blows, %d assists)|r   |cffff5555%d deaths|r   %d graves")
-        :format(total, kills, assists, deaths, n))
+    ui.who:SetText(v and v.who or "")
+    ui.visitBtn.text:SetText(v and "Back" or "Visit")
+    ui.kills.num:SetText(kills)
+    ui.assists.num:SetText(assists)
+    ui.deaths.num:SetText(deaths)
     local segs = #ui.segs
-    if level >= MAX_LEVEL then
-        ui.progress:SetText("Max level reached")
-        for i = 1, segs do ui.segs[i]:SetColorTexture(0.85, 0.2, 0.15) end
-        ui.next:SetText("Every decoration unlocked")
-    else
+    local lit = segs
+    if level < MAX_LEVEL then
         local lo, hi = GY.KillsFor(level), GY.KillsFor(level + 1)
         if level == 1 then lo = 0 end
-        local frac = (total - lo) / (hi - lo)
-        local lit = math.floor(frac * segs + 1e-6)
-        for i = 1, segs do
-            if i <= lit then ui.segs[i]:SetColorTexture(0.95, 0.75, 0.2)
-            else ui.segs[i]:SetColorTexture(0.18, 0.16, 0.24) end
-        end
-        ui.progress:SetText(("%d / %d kills to level %d"):format(total, hi, level + 1))
-        ui.next:SetText("Next: |cffffd060" .. UNLOCKS[level + 1][5] .. "|r")
+        lit = math.floor((total - lo) / (hi - lo) * segs + 1e-6)
+    end
+    for i = 1, segs do
+        if i <= lit then ui.segs[i]:SetColorTexture(0.95, 0.75, 0.2)
+        else ui.segs[i]:SetColorTexture(0.18, 0.16, 0.24) end
     end
     Decorate(level)
     -- decorations above the current level (after test mode or a visit) hide again
     for l, made in pairs(placed) do
         for _, t in ipairs(made) do
-            if t ~= ui.moon then t:SetShown(l <= level and (t.kind ~= "shooting")) end
+            if t ~= ui.moon then
+                t:SetShown(l <= level and t.kind ~= "shooting" and not (t.revealAt and t.revealAt > GetTime()))
+            end
         end
     end
     if level < MAX_LEVEL then
@@ -1114,6 +1102,86 @@ local function Header()
         ui.moonGlow:SetVertexColor(1, 0.3, 0.25)
     end
     GY.shownLevel = level
+    -- new decorations since the window last showed my graveyard: reveal them
+    local db = DB()
+    if db and not v and not GY.test then
+        local seen = tonumber(db.gySeen) or 1
+        if level > seen then GY.Reveal(seen + 1, level) end
+        db.gySeen = math.max(seen, level)
+    end
+end
+
+-- A surprise: decorations unlocked since you last looked appear one by
+-- one with a flash and sparkles, instead of being announced.
+local reveals = {}
+local function FlashParts()
+    local f = { glow = Sprite(front, nil, "glow", 0, 0, "OVERLAY", 6), sparks = {} }
+    f.glow:SetVertexColor(1, 0.95, 0.7)
+    for k = 1, 6 do f.sparks[k] = Sprite(front, nil, "star_big", 0, 0, "OVERLAY", 7) end
+    return f
+end
+function GY.Reveal(from, to)
+    local now = GetTime()
+    local k = 0
+    for l = from, to do
+        local made = placed[l]
+        if made then
+            local u = UNLOCKS[l]
+            local x, y = u[2], u[3]
+            if u[1] == "fireflies" or u[1] == "fog" or u[1] == "shooting" then x, y = 160, 120 end
+            if u[1] == "bloodmoon" then y = 22 end
+            local at = now + 0.6 + math.min(k, 12) * 0.75
+            k = k + 1
+            for _, t in ipairs(made) do
+                if t ~= ui.moon then t.revealAt = at t:Hide() end
+            end
+            reveals[#reveals + 1] = { at = at, made = made, x = x, y = y - 8, first = k == 1 }
+        end
+    end
+end
+
+local function RunReveals(now)
+    for i = #reveals, 1, -1 do
+        local r = reveals[i]
+        local dt = now - r.at
+        if dt >= 0 then
+            if not r.shown then
+                r.shown = true
+                r.fx = table.remove(GY.flashPool or {}) or FlashParts()
+                for _, t in ipairs(r.made) do
+                    t.revealAt = nil
+                    if t ~= ui.moon and t.kind ~= "shooting" then t:Show() end
+                end
+                if r.first then PlaySound(888, "Master") end
+            end
+            local p = math.min(1, dt / 0.9)
+            for _, t in ipairs(r.made) do
+                if t ~= ui.moon and not t.kind then t:SetAlpha(p) end
+            end
+            local g = r.fx.glow
+            local size = (16 + 40 * p) * PX
+            g:SetSize(size, size)
+            g:ClearAllPoints()
+            g:SetPoint("CENTER", front, "TOPLEFT", r.x * PX, -r.y * PX)
+            g:SetAlpha(1 - p)
+            g:Show()
+            for k, sp in ipairs(r.fx.sparks) do
+                local ang = k / #r.fx.sparks * 6.283 + r.x
+                local d = 4 + 22 * p
+                sp:ClearAllPoints()
+                sp:SetPoint("CENTER", front, "TOPLEFT", (r.x + math.cos(ang) * d) * PX, -(r.y + math.sin(ang) * d * 0.7) * PX)
+                sp:SetAlpha(1 - p)
+                sp:Show()
+            end
+            if p >= 1 then
+                g:Hide()
+                for _, sp in ipairs(r.fx.sparks) do sp:Hide() end
+                GY.flashPool = GY.flashPool or {}
+                table.insert(GY.flashPool, r.fx)
+                table.remove(reveals, i)
+            end
+        end
+    end
 end
 
 local function Animate(self, elapsed)
@@ -1169,6 +1237,7 @@ local function Animate(self, elapsed)
         end
     end
     ui.moonGlow:SetAlpha(0.55 + 0.2 * math.sin(t * 0.9))
+    if #reveals > 0 then RunReveals(t) end
     if ui.tab ~= 1 then return end
     -- big graves: nemesis ghosts bob, hovered graves lift, new graves rise
     for _, b in ipairs(pools.big) do
@@ -1280,80 +1349,79 @@ local function Build()
 
     -- header: level badge, title, totals, progress
     local badge2 = win:CreateTexture(nil, "ARTWORK", nil, -2)
-    badge2:SetSize(52, 52)
-    badge2:SetPoint("TOPLEFT", EDGE + 8, -EDGE - 8)
+    badge2:SetSize(42, 42)
+    badge2:SetPoint("TOPLEFT", EDGE + 8, -EDGE - 4)
     badge2:SetColorTexture(0.95, 0.75, 0.2, 1)
     local badge = win:CreateTexture(nil, "ARTWORK", nil, -1)
-    badge:SetSize(48, 48)
+    badge:SetSize(38, 38)
     badge:SetPoint("CENTER", badge2, "CENTER")
     badge:SetColorTexture(0.32, 0.2, 0.05, 1)
     ui.level = win:CreateFontString(nil, "OVERLAY")
     PixelFont(ui.level, 20)
-    ui.level:SetPoint("CENTER", badge, "CENTER", 0, 4)
+    ui.level:SetPoint("CENTER", badge, "CENTER", 0, 0)
     ui.level:SetTextColor(1, 0.86, 0.35)
-    local lvTag = win:CreateFontString(nil, "OVERLAY")
-    PixelFont(lvTag, 8)
-    lvTag:SetPoint("BOTTOM", badge, "BOTTOM", 0, 4)
-    lvTag:SetText("LEVEL")
-    lvTag:SetTextColor(0.95, 0.75, 0.3)
-
-    ui.title = win:CreateFontString(nil, "OVERLAY")
-    PixelFont(ui.title, 18)
-    ui.title:SetPoint("TOPLEFT", badge2, "TOPRIGHT", 12, 0)
-    ui.title:SetTextColor(0.85, 0.82, 1)
-    ui.test = win:CreateFontString(nil, "OVERLAY")
-    PixelFont(ui.test, 10)
-    ui.test:SetPoint("LEFT", ui.title, "RIGHT", 8, 0)
-    ui.test:SetText("|cffff8040TEST DATA|r")
-    ui.stats = win:CreateFontString(nil, "OVERLAY")
-    PixelFont(ui.stats, 10)
-    ui.stats:SetPoint("TOPLEFT", ui.title, "BOTTOMLEFT", 0, -7)
-    ui.stats:SetTextColor(0.85, 0.85, 0.9)
+    -- progress to the next level: a thin bar under the badge row, no numbers
     ui.segs = {}
     for i = 1, 20 do
-        local s = win:CreateTexture(nil, "ARTWORK")
-        s:SetSize(10, 8)
-        s:SetPoint("TOPLEFT", ui.stats, "BOTTOMLEFT", (i - 1) * 12, -9)
-        ui.segs[i] = s
+        local sg = win:CreateTexture(nil, "ARTWORK")
+        sg:SetSize(6, 4)
+        sg:SetPoint("TOPLEFT", win, "TOPLEFT", EDGE + 8 + (i - 1) * 7, -HEAD - EDGE + 9)
+        ui.segs[i] = sg
     end
-    local segBack = win:CreateTexture(nil, "BORDER")
-    segBack:SetPoint("TOPLEFT", ui.segs[1], "TOPLEFT", -2, 2)
-    segBack:SetPoint("BOTTOMRIGHT", ui.segs[20], "BOTTOMRIGHT", 2, -2)
-    segBack:SetColorTexture(0.04, 0.03, 0.06, 1)
-    ui.progress = win:CreateFontString(nil, "OVERLAY")
-    PixelFont(ui.progress, 10)
-    ui.progress:SetPoint("LEFT", ui.segs[20], "RIGHT", 10, 0)
-    ui.progress:SetTextColor(1, 0.85, 0.4)
-    ui.next = win:CreateFontString(nil, "OVERLAY")
-    PixelFont(ui.next, 10)
-    ui.next:SetPoint("BOTTOMRIGHT", win, "TOPRIGHT", -EDGE - 10, -HEAD - EDGE + 10)
-    ui.next:SetJustifyH("RIGHT")
-    ui.next:SetTextColor(0.8, 0.8, 0.85)
 
     local close = CreateFrame("Button", nil, win, "UIPanelCloseButton")
     close:SetPoint("TOPRIGHT", -2, -2)
     close:SetScript("OnClick", function() win:Hide() end)
 
-    -- tabs and buttons, top right
+    -- kills, assists, deaths: an icon and a number each; click to list them
     ui.tabs = {}
-    local names = { "Graveyard", "Kills", "Killed by" }
-    local prev
-    for i = #names, 1, -1 do
-        local b = FlatButton(win, i == 1 and 80 or 64, 20, names[i], function() SetTab(i) end)
-        if prev then b:SetPoint("RIGHT", prev, "LEFT", -4, 0)
-        else b:SetPoint("TOPRIGHT", win, "TOPRIGHT", -EDGE - 30, -EDGE - 8) end
-        prev = b
-        ui.tabs[i] = b
+    local function Stat(i, sprite, r, g, b, tab, tip)
+        local btn = CreateFrame("Button", nil, win)
+        btn:SetSize(96, 36)
+        btn:SetPoint("LEFT", badge2, "RIGHT", 18 + (i - 1) * 104, 0)
+        btn.on = btn:CreateTexture(nil, "BACKGROUND")
+        btn.on:SetAllPoints()
+        btn.on:SetColorTexture(0.62, 0.45, 0.12, 0.35)
+        btn.on:Hide()
+        local hl = btn:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetAllPoints()
+        hl:SetColorTexture(1, 1, 1, 0.08)
+        local ic = NewTex(btn, "ARTWORK", 0)
+        local sp = ART.sprites[sprite]
+        local sc = math.min(3, 28 / sp.h)
+        ic:SetSize(sp.w * sc, sp.h * sc)
+        ic:SetPoint("LEFT", 6, 0)
+        ic.sprite = sprite
+        SetFrame(ic, sprite, 1)
+        btn.icon = ic
+        btn.num = btn:CreateFontString(nil, "OVERLAY")
+        PixelFont(btn.num, 18)
+        btn.num:SetPoint("LEFT", ic, "RIGHT", 8, 0)
+        btn.num:SetTextColor(r, g, b)
+        btn:SetScript("OnClick", function() SetTab(ui.tab == tab and 1 or tab) end)
+        btn:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+            GameTooltip:AddLine(tip, r, g, b)
+            GameTooltip:Show()
+        end)
+        btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        btn.tab = tab
+        return btn
     end
-    local visit = FlatButton(win, 64, 18, "Visit...", function(self) GY.VisitMenu(self) end)
-    visit:SetPoint("TOPRIGHT", win, "TOPRIGHT", -EDGE - 30, -EDGE - 34)
+    ui.kills = Stat(1, "skulls", 0.4, 1, 0.4, 2, "Kills")
+    ui.assists = Stat(2, "hand", 0.65, 0.9, 0.65, 2, "Assists")
+    ui.deaths = Stat(3, "nemesis", 1, 0.35, 0.35, 3, "Deaths")
+    ui.tabs = { ui.kills, ui.assists, ui.deaths }
+
+    local visit = FlatButton(win, 70, 22, "Visit", function(self)
+        if GY.visit then GY.visit = nil GY.Refresh() else GY.VisitMenu(self) end
+    end)
+    visit:SetPoint("TOPRIGHT", win, "TOPRIGHT", -EDGE - 32, -EDGE - 16)
     ui.visitBtn = visit
-    ui.back = FlatButton(win, 110, 18, "Back to mine", function() GY.visit = nil GY.Refresh() end)
-    ui.back:SetPoint("BOTTOMRIGHT", win, "TOPRIGHT", -EDGE - 10, -HEAD - EDGE + 6)
-    local bigger = FlatButton(win, 18, 20, "+", function() Resize(0.1) end)
-    bigger:SetPoint("RIGHT", ui.tabs[1], "LEFT", -10, 0)
-    local smaller = FlatButton(win, 18, 20, "-", function() Resize(-0.1) end)
-    smaller:SetPoint("RIGHT", bigger, "LEFT", -2, 0)
+    ui.who = win:CreateFontString(nil, "OVERLAY")
+    PixelFont(ui.who, 12)
+    ui.who:SetPoint("RIGHT", visit, "LEFT", -8, 0)
+    ui.who:SetTextColor(0.85, 0.82, 1)
 
     -- the scene
     scene = CreateFrame("Frame", nil, win)
@@ -1388,17 +1456,6 @@ local function Build()
     front:SetFrameLevel(base + 7)
     fieldLayers.big:SetFrameLevel(base + 8)      -- names stay readable over the bottom row
     front:EnableMouse(false)
-    ui.empty = front:CreateFontString(nil, "OVERLAY")
-    PixelFont(ui.empty, 12)
-    ui.empty:SetPoint("CENTER", scene, "TOPLEFT", SW * PX / 2, -150 * PX)
-    ui.empty:SetWidth(400)
-    ui.empty:SetText("No graves yet.\nKill a Horde player (or be killed by one) and they get a grave here.")
-    ui.empty:SetTextColor(0.75, 0.75, 0.85)
-    ui.more = front:CreateFontString(nil, "OVERLAY")
-    PixelFont(ui.more, 10)
-    ui.more:SetPoint("TOPRIGHT", scene, "TOPRIGHT", -8, -94 * PX)
-    ui.more:SetTextColor(0.75, 0.75, 0.85)
-
     -- the list pages, on a dark panel over the ground
     local p = CreateFrame("Frame", nil, scene)
     ui.page = p
@@ -1429,7 +1486,7 @@ local function Build()
         else fs:SetPoint("TOPLEFT", p, "TOPLEFT", 10 + HX[c], -20) end
         p.head[c] = fs
     end
-    p.head[2]:SetText("Name")
+    p.head[2]:SetText("")
     p.empty = p:CreateFontString(nil, "OVERLAY")
     PixelFont(p.empty, 11)
     p.empty:SetPoint("CENTER")
@@ -1718,7 +1775,6 @@ end
 ----------------------------------------------------------------------
 function GY.LevelUp(level)
     local u = UNLOCKS[level]
-    Say(("graveyard reached |cffffd060level %d|r: %s added"):format(level, u and u[5] or "?"))
     PlaySound(888, "Master")   -- level up
     if not GY.toast then
         local t = CreateFrame("Frame", nil, UIParent)
@@ -1745,7 +1801,7 @@ function GY.LevelUp(level)
         t:SetScript("OnMouseUp", function() GY.Open(true) end)
     end
     local t = GY.toast
-    t.text:SetText(("|cffffd060Graveyard level %d|r\n%s"):format(level, u and u[5] or ""))
+    t.text:SetText(("|cffffd060Graveyard level %d|r"):format(level))
     t.at = GetTime()
     t:SetAlpha(0)
     t:Show()
