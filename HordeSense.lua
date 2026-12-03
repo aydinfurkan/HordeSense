@@ -872,12 +872,13 @@ local function LayoutRoster(list)
         r.fadeOutAt = p.leavingAt or false
         r.fadeAt = (not p.leavingAt) and appearAt[p.name] or false
         local pct = p.unit and HealthPct(p.unit) or p.hp
-        -- recently seen: grey bar, and how long ago instead of the level
+        -- recently seen: grey bar, and how long ago before the level
         StyleRow(r, 0, d.level, p.name, d.color, d.classTag, pct, not p.leavingAt, p.dead)
         HS.LiveHealth(r, p.unit, pct, p.dead)
         if p.leavingAt then
             local ago = math.floor(now - p.leavingAt)
-            r.right:SetText("|cff999999" .. (ago < 60 and (ago .. "s") or (math.floor(ago / 60) .. "m")) .. "|r")
+            r.right:SetText("|cff999999" .. (ago < 60 and (ago .. "s") or (math.floor(ago / 60) .. "m")) .. "|r  "
+                .. (p.dead and SKULL or (LevelHex(d.level) .. LevelText(d.level) .. "|r")))
             r.sLevel = false   -- so StyleRow puts the level back when the row is reused
         end
         HS.RowEye(r, (not p.leavingAt) and p.guid or nil)
