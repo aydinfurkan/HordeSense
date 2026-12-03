@@ -903,7 +903,7 @@ end
 -- Kills and Killed by pages: every player as a list
 ----------------------------------------------------------------------
 local PAGE_ROWS = 10
-local ROW_H = 18
+local ROW_H = 17
 local function PageRows()
     local p = ui.page
     if p.rows then return p.rows end
@@ -911,7 +911,7 @@ local function PageRows()
     for i = 1, PAGE_ROWS do
         local r = CreateFrame("Button", nil, p)
         r:SetHeight(ROW_H)
-        r:SetPoint("TOPLEFT", 10, -30 - (i - 1) * ROW_H)
+        r:SetPoint("TOPLEFT", 10, -28 - (i - 1) * ROW_H)
         r:SetPoint("RIGHT", p, "RIGHT", -10, 0)
         r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         r.bg = r:CreateTexture(nil, "BACKGROUND")
@@ -963,8 +963,9 @@ function GY.FillPage()
     end)
     local p = ui.page
     p.list = list
-    local maxOff = math.max(0, #list - PAGE_ROWS)
-    p.offset = math.max(0, math.min(p.offset or 0, maxOff))
+    local pages = math.max(1, math.ceil(#list / PAGE_ROWS))
+    p.pageNo = math.max(1, math.min(p.pageNo or 1, pages))
+    p.offset = (p.pageNo - 1) * PAGE_ROWS
     p.title:SetText("")
     local h = p.head
     if killsTab then
@@ -1002,12 +1003,36 @@ function GY.FillPage()
     end
     p.empty:SetShown(#list == 0)
     p.empty:SetText("")
-    p.scroll:SetText("")
+    p.pager:SetText(p.pageNo .. "/" .. pages)
+    p.prev:SetShown(p.pageNo > 1)
+    p.next:SetShown(p.pageNo < pages)
+end
+function GY.FlipPage(delta)
+    local p = ui.page
+    p.pageNo = (p.pageNo or 1) + delta
+    GY.FillPage()
 end
 
+-- the gate: opens while the mouse is on it; a click opens the lists
+local function GateTex() return placed[1] and placed[1][1] end
+local function GateStep(elapsed)
+    local g = GateTex()
+    if not g or not ui.gateWant then return end
+    ui.gateT = (ui.gateT or 0) + elapsed
+    if ui.gateT < 0.07 then return end
+    ui.gateT = 0
+    local f = ui.gateFrame or 1
+    if f == ui.gateWant then return end
+    f = f + (ui.gateWant > f and 1 or -1)
+    ui.gateFrame = f
+    SetFrame(g, "gate", f)
+end
+GY.GateStep = GateStep
+
 local function SetTab(t)
+    if t ~= ui.tab and ui.page then ui.page.pageNo = 1 end
     ui.tab = t
-    for _, b in ipairs(ui.tabs) do b.on:SetShown(b.tab == t and t ~= 1) end
+    for _, b in ipairs(ui.tabs) do b.on:SetShown(b.tab == t) end
     local field = t == 1
     for _, f in pairs(fieldLayers) do f:SetShown(field) end
     ui.page:SetShown(not field)
@@ -1089,6 +1114,7 @@ local function Header()
     ui.kills.num:SetText(kills)
     ui.assists.num:SetText(assists)
     ui.deaths.num:SetText(deaths)
+    ui.kda:SetText(("%.1f"):format((kills + assists) / math.max(1, deaths)))
     local segs = #ui.segs
     local lit = segs
     if level < MAX_LEVEL then
@@ -1200,6 +1226,7 @@ local function RunReveals(now)
 end
 
 local function Animate(self, elapsed)
+    GateStep(elapsed)
     local t = GetTime()
     for _, a in ipairs(animated) do
         if a:IsShown() or a.kind == "shooting" then
@@ -1388,19 +1415,11 @@ local function Build()
     close:SetPoint("TOPRIGHT", -2, -2)
     close:SetScript("OnClick", function() win:Hide() end)
 
-    -- kills, assists, deaths: an icon and a number each; click to list them
-    ui.tabs = {}
-    local function Stat(i, sprite, r, g, b, tab, tip)
-        local btn = CreateFrame("Button", nil, win)
+    -- the score: kills, deaths, assists and the KDA ratio (kills + assists) / deaths
+    local function Stat(i, sprite, r, g, b, tip)
+        local btn = CreateFrame("Frame", nil, win)
         btn:SetSize(96, 36)
         btn:SetPoint("LEFT", badge2, "RIGHT", 18 + (i - 1) * 104, 0)
-        btn.on = btn:CreateTexture(nil, "BACKGROUND")
-        btn.on:SetAllPoints()
-        btn.on:SetColorTexture(0.62, 0.45, 0.12, 0.35)
-        btn.on:Hide()
-        local hl = btn:CreateTexture(nil, "HIGHLIGHT")
-        hl:SetAllPoints()
-        hl:SetColorTexture(1, 1, 1, 0.08)
         local ic = NewTex(btn, "ARTWORK", 0)
         local sp = ART.sprites[sprite]
         local sc = math.min(3, 28 / sp.h)
@@ -1413,20 +1432,31 @@ local function Build()
         PixelFont(btn.num, 18)
         btn.num:SetPoint("LEFT", ic, "RIGHT", 8, 0)
         btn.num:SetTextColor(r, g, b)
-        btn:SetScript("OnClick", function() SetTab(ui.tab == tab and 1 or tab) end)
+        btn:EnableMouse(true)
         btn:SetScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
             GameTooltip:AddLine(tip, r, g, b)
             GameTooltip:Show()
         end)
         btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
-        btn.tab = tab
         return btn
     end
-    ui.kills = Stat(1, "skulls", 0.4, 1, 0.4, 2, "Kills")
-    ui.assists = Stat(2, "hand", 0.65, 0.9, 0.65, 2, "Assists")
-    ui.deaths = Stat(3, "nemesis", 1, 0.35, 0.35, 3, "Deaths")
-    ui.tabs = { ui.kills, ui.assists, ui.deaths }
+    ui.kills = Stat(1, "skulls", 0.4, 1, 0.4, "Kills")
+    ui.deaths = Stat(2, "nemesis", 1, 0.35, 0.35, "Deaths")
+    ui.assists = Stat(3, "hand", 0.65, 0.9, 0.65, "Assists")
+    ui.kda = win:CreateFontString(nil, "OVERLAY")
+    PixelFont(ui.kda, 18)
+    ui.kda:SetPoint("LEFT", ui.assists, "RIGHT", 10, 0)
+    ui.kda:SetTextColor(1, 0.86, 0.35)
+    local kdaHit = CreateFrame("Frame", nil, win)
+    kdaHit:SetAllPoints(ui.kda)
+    kdaHit:EnableMouse(true)
+    kdaHit:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine("KDA", 1, 0.86, 0.35)
+        GameTooltip:Show()
+    end)
+    kdaHit:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     local visit = FlatButton(win, 70, 22, "Visit", function(self)
         if GY.visit then GY.visit = nil GY.Refresh() else GY.VisitMenu(self) end
@@ -1471,6 +1501,16 @@ local function Build()
     front:SetFrameLevel(base + 7)
     fieldLayers.big:SetFrameLevel(base + 8)      -- names stay readable over the bottom row
     front:EnableMouse(false)
+    -- the gate opens under the mouse; clicking it opens the lists
+    local gs = ART.sprites.gate
+    local gateBtn = CreateFrame("Button", nil, scene)
+    gateBtn:SetSize(gs.w * PX, gs.h * PX)
+    gateBtn:SetPoint("BOTTOM", scene, "TOPLEFT", 160 * PX, -98 * PX)
+    gateBtn:SetFrameLevel(base + 9)
+    gateBtn:SetScript("OnEnter", function() ui.gateWant = 3 end)
+    gateBtn:SetScript("OnLeave", function() ui.gateWant = 1 end)
+    gateBtn:SetScript("OnClick", function() SetTab(ui.tab == 1 and 2 or 1) end)
+    ui.gateBtn = gateBtn
     -- the list pages, on a dark panel over the ground
     local p = CreateFrame("Frame", nil, scene)
     ui.page = p
@@ -1505,14 +1545,27 @@ local function Build()
     p.empty = p:CreateFontString(nil, "OVERLAY")
     PixelFont(p.empty, 11)
     p.empty:SetPoint("CENTER")
-    p.scroll = p:CreateFontString(nil, "OVERLAY")
-    PixelFont(p.scroll, 9)
-    p.scroll:SetPoint("TOPRIGHT", -10, -7)
-    p.scroll:SetTextColor(0.6, 0.6, 0.7)
-    p:SetScript("OnMouseWheel", function(self, delta)
-        self.offset = (self.offset or 0) - delta * 3
-        GY.FillPage()
-    end)
+    -- Kills / Killed by, and back to the graveyard
+    local function PageTab(i, label, tab)
+        local b = FlatButton(p, 70, 16, label, function() SetTab(tab) end)
+        b:SetPoint("TOPLEFT", p, "TOPLEFT", 8 + (i - 1) * 74, -4)
+        b.tab = tab
+        return b
+    end
+    ui.tabs = { PageTab(1, "Kills", 2), PageTab(2, "Killed by", 3) }
+    local backB = FlatButton(p, 50, 16, "Back", function() SetTab(1) end)
+    backB:SetPoint("TOPRIGHT", p, "TOPRIGHT", -8, -4)
+    ui.backBtn = backB
+    -- pages: < 2/7 >, or the mouse wheel
+    p.pager = p:CreateFontString(nil, "OVERLAY")
+    PixelFont(p.pager, 10)
+    p.pager:SetPoint("BOTTOM", p, "BOTTOM", 0, 6)
+    p.pager:SetTextColor(0.75, 0.72, 0.85)
+    p.prev = FlatButton(p, 22, 16, "<", function() GY.FlipPage(-1) end)
+    p.prev:SetPoint("RIGHT", p.pager, "LEFT", -8, 0)
+    p.next = FlatButton(p, 22, 16, ">", function() GY.FlipPage(1) end)
+    p.next:SetPoint("LEFT", p.pager, "RIGHT", 8, 0)
+    p:SetScript("OnMouseWheel", function(_, delta) GY.FlipPage(delta > 0 and -1 or 1) end)
 
     win:SetScript("OnUpdate", Animate)
     win:SetScript("OnHide", function()

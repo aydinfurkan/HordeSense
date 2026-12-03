@@ -83,7 +83,7 @@ def tier(f):
     return 'g_crypt' if f >= 30 else 'g_obelisk' if f >= 15 else 'g_head' if f >= 6 else 'g_small' if f >= 3 else 'g_cross'
 
 
-def render(level, graves, kills, assists, deaths):
+def render(level, graves, kills, assists, deaths, gate=0, page=False):
     n_graves = len(graves)
     W, H = SW * PX + EDGE * 2, SH * PX + HEAD + EDGE * 2
     img = Image.new('RGBA', (W, H), (13, 10, 20, 255))
@@ -115,7 +115,7 @@ def render(level, graves, kills, assists, deaths):
             elif k == 'shooting':
                 put(scene, 'shooting', 110, 22)
             else:
-                put(scene, k, x, y, alpha=0.75 if k == 'ghost' else 1)
+                put(scene, k, x, y, frame=gate if k == 'gate' else 0, alpha=0.75 if k == 'ghost' else 1)
 
     draw_layer({'sky'})
     draw_layer({'far'})
@@ -199,6 +199,39 @@ def render(level, graves, kills, assists, deaths):
         text(gd, (x0 + wa + ws, bottom - 2), sb, 11, (255, 85, 85, 255), 'ls')
     if n_graves == 0:
         text(gd, (SW, 140 * PX), "No graves yet.", 13, (190, 190, 215, 255), 'mm')
+    if page:
+        pd = ImageDraw.Draw(scene)
+        x0, y0, x1, y1 = 14, 86 * PX, SW * PX - 14, SH * PX - 8
+        pd.rectangle((x0 - 2, y0 - 2, x1 + 2, y1 + 2), fill=(107, 92, 133, 255))
+        pd.rectangle((x0, y0, x1, y1), fill=(10, 8, 18, 240))
+
+        def btn(x, y, w, h, label, on=False):
+            pd.rectangle((x, y, x + w - 1, y + h - 1), fill=(13, 10, 20, 255))
+            pd.rectangle((x + 2, y + 2, x + w - 3, y + h - 3), fill=(158, 115, 31, 255) if on else (64, 51, 87, 255))
+            text(pd, (x + w / 2, y + h / 2), label, 10, (235, 235, 235, 255), 'mm')
+        btn(x0 + 8, y0 + 4, 70, 16, "Kills", True)
+        btn(x0 + 82, y0 + 4, 70, 16, "Killed by")
+        btn(x1 - 58, y0 + 4, 50, 16, "Back")
+        for c, h in ((4, "Kills"), (5, "Assists"), (6, "Deaths")):
+            hx = (0, 46, 230, 360, 430, 500)[c - 1]
+            text(pd, (x0 + 10 + hx + 50, y0 + 20), h, 9, (153, 153, 178, 255), 'ra')
+        lst = sorted(graves, key=lambda g: -(g[1] + g[2]))
+        for i, g in enumerate(lst[:10]):
+            ry = y0 + 28 + i * 17
+            if i % 2:
+                pd.rectangle((x0 + 10, ry, x1 - 10, ry + 16), fill=(24, 22, 32, 255))
+            cy2 = ry + 8
+            text(pd, (x0 + 10 + 22, cy2), str(i + 1), 10, (136, 136, 153, 255), 'rm')
+            ic = crop('m_head')
+            scene.alpha_composite(ic, (x0 + 10 + 28 - ic.width // 2 + 4, cy2 - ic.height // 2))
+            text(pd, (x0 + 10 + 46, cy2), g[0], 10, CLASS[g[4]] + (255,), 'lm')
+            text(pd, (x0 + 10 + 230, cy2), "60 " + g[4].title(), 10, (170, 170, 170, 255), 'lm')
+            for hx, v, col in ((360, g[1] + g[2], (85, 255, 85)), (430, g[2], (153, 221, 153)), (500, g[3], (255, 85, 85))):
+                text(pd, (x0 + 10 + hx + 50, cy2), str(v), 10, col + (255,), 'rm')
+        pages = max(1, (len(lst) + 9) // 10)
+        cx, by2 = SW, y1 - 14
+        text(pd, (cx, by2), "1/%d" % pages, 10, (191, 184, 217, 255), 'mm')
+        btn(cx + 22, by2 - 8, 22, 16, ">")
     img.alpha_composite(scene, (ox, oy))
     # header: level badge, kills / assists / deaths, Visit
     d = ImageDraw.Draw(img)
@@ -214,14 +247,16 @@ def render(level, graves, kills, assists, deaths):
         y0 = HEAD + EDGE - 9
         d.rectangle((EDGE + 8 + i * 7, y0, EDGE + 8 + i * 7 + 5, y0 + 3), fill=c + (255,))
     cy = by + 21
-    for i, (sprite, num, col) in enumerate((('skulls', kills, (102, 255, 102)), ('hand', assists, (166, 230, 166)),
-                                             ('nemesis', deaths, (255, 90, 90)))):
+    for i, (sprite, num, col) in enumerate((('skulls', kills, (102, 255, 102)), ('nemesis', deaths, (255, 90, 90)),
+                                             ('hand', assists, (166, 230, 166)))):
         x = bx + 42 + 18 + i * 104 + 6
         w, h, _ = SPR[sprite]
         sc = min(3, 28 / h)
         ic = crop(sprite, scale=1).resize((int(w * sc), int(h * sc)), Image.NEAREST)
         img.alpha_composite(ic, (int(x), int(cy - ic.height / 2)))
         text(d, (x + ic.width + 8, cy), str(num), 18, col + (255,), 'lm')
+    text(d, (bx + 42 + 18 + 3 * 104 + 10 - 8, cy), "%.1f" % ((kills + assists) / max(1, deaths)), 18,
+         (255, 220, 90, 255), 'lm')
     vx = W - EDGE - 32
     d.rectangle((vx - 70, EDGE + 16, vx - 1, EDGE + 37), fill=(13, 10, 20, 255))
     d.rectangle((vx - 68, EDGE + 18, vx - 3, EDGE + 35), fill=(64, 51, 87, 255))
@@ -261,4 +296,9 @@ if __name__ == '__main__':
         assists = total // 5
         render(level, graves, total - assists, assists, sum(g[3] for g in graves)).save(
             os.path.join(OUT, 'preview-L%d.png' % level))
+    graves, total = fake(50)
+    assists = total // 5
+    deaths = sum(g[3] for g in graves)
+    render(50, graves, total - assists, assists, deaths, gate=2).save(os.path.join(OUT, 'preview-gate-open.png'))
+    render(50, graves, total - assists, assists, deaths, page=True).save(os.path.join(OUT, 'preview-list.png'))
     print("ok")

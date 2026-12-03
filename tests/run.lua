@@ -261,10 +261,31 @@ slash("test graveyard 80")
 assert(#GY.UNLOCKS == 100)
 -- class emblems beside the big and half-size graves (test players all have a class)
 assert(GY.pools.big[1].emblem:IsShown() and GY.pools.med[1].emblem:IsShown(), "class emblems")
-for t = 1, 3 do GY.ui.tabs[t]._scripts.OnClick(GY.ui.tabs[t]) GY.frame._scripts.OnUpdate(GY.frame, 0.05) end
-GY.ui.page._scripts.OnMouseWheel(GY.ui.page, -1)
-GY.ui.deaths._scripts.OnClick(GY.ui.deaths)
-assert(GY.ui.tab == 1)
+-- the gate opens under the mouse and shuts again
+local gate = GY.ui.gateBtn
+gate._scripts.OnEnter(gate)
+for _ = 1, 5 do GY.frame._scripts.OnUpdate(GY.frame, 0.08) end
+assert(GY.ui.gateFrame == 3, "gate open")
+gate._scripts.OnLeave(gate)
+for _ = 1, 5 do GY.frame._scripts.OnUpdate(GY.frame, 0.08) end
+assert(GY.ui.gateFrame == 1, "gate shut")
+-- a click on the gate opens the lists, with pages
+gate._scripts.OnClick(gate)
+assert(GY.ui.tab == 2 and GY.ui.page:IsShown(), "gate opens the kills list")
+local pg = GY.ui.page
+assert(pg.pageNo == 1 and pg.pager:GetText():match("^1/%d+$") and not pg.prev:IsShown() and pg.next:IsShown(), "pager")
+pg.next._scripts.OnClick(pg.next)
+assert(pg.pageNo == 2)
+pg._scripts.OnMouseWheel(pg, 1)
+assert(pg.pageNo == 1)
+for _ = 1, 500 do pg.next._scripts.OnClick(pg.next) end
+assert(pg.pageNo == tonumber(pg.pager:GetText():match("/(%d+)")), "last page")
+GY.ui.tabs[2]._scripts.OnClick(GY.ui.tabs[2])
+assert(GY.ui.tab == 3 and pg.pageNo == 1, "killed by, back to page 1")
+GY.ui.backBtn._scripts.OnClick(GY.ui.backBtn)
+assert(GY.ui.tab == 1 and not pg:IsShown())
+-- the score is not a button any more; KDA = (kills + assists) / deaths
+assert(not GY.ui.kills._scripts.OnClick and GY.ui.kda:GetText():match("^%d+%.%d$"))
 slash("test graveyard")
 -- visiting: Bob asks me, I answer in parts; I ask Bob and get his graveyard
 SENT = {}

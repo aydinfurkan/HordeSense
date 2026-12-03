@@ -972,7 +972,8 @@ def fog():
 sprite('fog', fog(), outline=False)
 
 
-def gate():
+def gate(swing=0.0):
+    """swing 0 = shut, 1 = wide open (the leaves turn toward you and narrow)."""
     c = Canvas(34, 30)
     for x0 in (0, 28):   # stone pillars
         c.rect(x0, 2, x0 + 5, 29, 'L')
@@ -986,26 +987,43 @@ def gate():
         c.px(x0 + 1, 27, 'm')
         c.px(x0 + 2, 28, 'M')
         c.px(x0 + 1, 28, 'm')
-    for x in range(6, 28):   # gate leaves: bars, rails and an arch
+
+    def column(x, to, bar=None):
+        """draw the shut gate's column x at column 'to'."""
         mid = 16.5
         arch = int(2 + abs(x - mid) ** 1.35 / 3.2)
-        if x % 2 == 0 or x in (16, 17):
+        if bar is None:
+            bar = x % 2 == 0 or x in (16, 17)
+        if bar:
             for y in range(arch, 30):
-                c.px(x, y, 'J' if x % 4 else 'I')
-            c.px(x, arch - 1, 'J')
-        c.px(x, arch, 'J')
-        c.px(x, 11, 'J')
-        c.px(x, 26, 'J')
-    for y in range(arch, 30):
-        pass
-    c.px(16, 0, 'Y')
-    c.px(17, 0, 'Y')
-    c.px(16, 1, 'Y')
-    c.px(17, 1, 'Y')
+                c.px(to, y, 'J' if x % 4 else 'I')
+            c.px(to, arch - 1, 'J')
+        c.px(to, arch, 'J')
+        c.px(to, 11, 'J')
+        c.px(to, 26, 'J')
+
+    if swing <= 0:
+        for x in range(6, 28):
+            column(x, x)
+        c.px(16, 0, 'Y')
+        c.px(17, 0, 'Y')
+        c.px(16, 1, 'Y')
+        c.px(17, 1, 'Y')
+        return c.rows()
+    # the path through the open gate, and the leaves folded to the pillars
+    w = max(3, round(11 * (1 - swing * 0.75)))
+    for y in range(24, 30):
+        for x in range(6 + w, 28 - w):
+            c.px(x, y, 'D' if (x + y) % 3 else 'd')
+    for i in range(w):
+        src = 6 + int(i * 11 / w)
+        bar = i % 2 == 0 or i == w - 1
+        column(src, 6 + i, bar)            # left leaf
+        column(33 - src, 27 - i, bar)      # right leaf, mirrored
     return c.rows()
 
 
-sprite('gate', gate())
+sprite('gate', gate(), gate(0.5), gate(1.0))
 
 
 def fence():
