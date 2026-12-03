@@ -646,6 +646,7 @@ local win, scene, back, front, ui
 local placed = {}     -- level -> texture (or list for effects)
 local animated = {}   -- textures with frames or movement
 local pools = { big = {}, med = {}, small = {}, dot = {} }
+GY.pools = pools
 local fieldLayers = {}
 
 -- the grave's look: by how often you fought
@@ -663,6 +664,16 @@ end
 local function ClassColor(e)
     local c = e.classTag and RAID_CLASS_COLORS and RAID_CLASS_COLORS[e.classTag]
     return c or { r = 1, g = 0.31, b = 0.25 }
+end
+-- the class emblem beside a grave: sword, staff, bow, daggers, totem...
+local function Emblem(t, stone, e, scale)
+    local s = e.classTag and ART.sprites["cl_" .. e.classTag]
+    if not s then t:Hide() return end
+    t:SetSize(s.w * scale, s.h * scale)
+    SetFrame(t, "cl_" .. e.classTag, 1)
+    t:ClearAllPoints()
+    t:SetPoint("BOTTOMLEFT", stone, "BOTTOMRIGHT", -2 * scale, 0)
+    t:Show()
 end
 local function Importance(a, b)
     local fa, fb = GY.Kills(a.e) + (a.e.d or 0), GY.Kills(b.e) + (b.e.d or 0)
@@ -716,6 +727,7 @@ local function BigGrave(i)
     b.mound:SetSize(ART.sprites.mound.w * PX, ART.sprites.mound.h * PX)
     b.mound:SetPoint("BOTTOM", b, "BOTTOM", 0, 26)
     b.stone = NewTex(b, "ARTWORK", 1)
+    b.emblem = NewTex(b, "ARTWORK", 2)
     b.ghost = NewTex(b, "OVERLAY", 2)
     b.ghost:SetSize(ART.sprites.nemesis.w * PX, ART.sprites.nemesis.h * PX)
     b.ghost.sprite = "nemesis"
@@ -738,6 +750,7 @@ local function MedGrave(i)
     b = MarkerButton(fieldLayers.med)
     b.stone = NewTex(b, "ARTWORK", 1)
     b.stone:SetPoint("BOTTOM")
+    b.emblem = NewTex(b, "ARTWORK", 2)
     b.ghost = NewTex(b, "OVERLAY", 2)
     b.ghost:SetSize(ART.sprites.nemesis.w, ART.sprites.nemesis.h)
     b.ghost:Hide()
@@ -800,6 +813,7 @@ function GY.Layout()
         SetFrame(b.stone, tier, 1)
         b.stone:ClearAllPoints()
         b.stone:SetPoint("BOTTOM", b, "BOTTOM", 0, 30)
+        Emblem(b.emblem, b.stone, e, PX)
         SetFrame(b.mound, ((e.last or 0) > time() - 3600) and "mound_fresh" or "mound", 1)
         b.ghost:SetShown((e.d or 0) > GY.Kills(e))
         b.ghostY = 30 + sp.h * PX - 4
@@ -829,6 +843,7 @@ function GY.Layout()
             b:SetSize(s2.w, s2.h)
             b.stone:SetSize(s2.w, s2.h)
             SetFrame(b.stone, tier, 1)
+            Emblem(b.emblem, b.stone, e, 1)
             b.ghost:SetShown((e.d or 0) > GY.Kills(e))
             b.ghost:ClearAllPoints()
             b.ghost:SetPoint("BOTTOM", b, "TOP", 4, 0)

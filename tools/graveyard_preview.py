@@ -166,6 +166,9 @@ def render(level, graves, kills, assists, deaths):
             s1 = crop(tier(g[1] + g[2] + g[3]), scale=1)
             cx = int((x0 + k * sp) * PX)
             scene.alpha_composite(s1, (cx - s1.width // 2, y * PX - s1.height))
+            if 'cl_' + g[4] in SPR:
+                em = crop('cl_' + g[4], scale=1)
+                scene.alpha_composite(em, (cx + s1.width // 2 - 2, y * PX - em.height))
             mi += 1
     rest = len(lst) - 6 - len(med) - len(small) - di
     if rest > 0:
@@ -180,6 +183,9 @@ def render(level, graves, kills, assists, deaths):
         scene.alpha_composite(mound, (cx - mound.width // 2, bottom - 26 - mound.height))
         s = crop(tier(k + a + dd))
         scene.alpha_composite(s, (cx - s.width // 2, bottom - 30 - s.height))
+        if 'cl_' + cls in SPR:
+            em = crop('cl_' + cls)
+            scene.alpha_composite(em, (cx + s.width // 2 - 2 * PX, bottom - 30 - em.height))
         if dd > k + a:
             gh = crop('nemesis')
             scene.alpha_composite(gh, (cx + 10 - gh.width // 2, bottom - 30 - s.height + 4 - gh.height))

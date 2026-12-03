@@ -259,6 +259,8 @@ assert(HordeSenseDB.gySeen == GY.Level(GY.Total(HordeSenseDB.gyKills, HordeSense
 -- pages, field with a crowd, resize
 slash("test graveyard 80")
 assert(#GY.UNLOCKS == 100)
+-- class emblems beside the big and half-size graves (test players all have a class)
+assert(GY.pools.big[1].emblem:IsShown() and GY.pools.med[1].emblem:IsShown(), "class emblems")
 for t = 1, 3 do GY.ui.tabs[t]._scripts.OnClick(GY.ui.tabs[t]) GY.frame._scripts.OnUpdate(GY.frame, 0.05) end
 GY.ui.page._scripts.OnMouseWheel(GY.ui.page, -1)
 GY.ui.deaths._scripts.OnClick(GY.ui.deaths)
