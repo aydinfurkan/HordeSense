@@ -576,7 +576,7 @@ local function MakeRow(r)
     r.src = r:CreateTexture(nil, "OVERLAY")
     r.src:SetSize(14, 14)
     -- a fixed column, so the tags line up whatever the level/time text is
-    r.src:SetPoint("RIGHT", r, "RIGHT", -50, 0)
+    r.src:SetPoint("RIGHT", r, "RIGHT", -42, 0)
     r.src:SetColorTexture(1, 0.6, 0.2, 1)
     Round(r, r.src)
     r.srcText = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
