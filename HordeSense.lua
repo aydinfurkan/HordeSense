@@ -46,6 +46,8 @@ local DEFAULTS = {
     kosSoundId = 8459,      -- sound for that banner: PvP queue pop (0 = none)
     partyAlert = true,      -- sound when my party spots a new Horde player (off: party sightings are silent, KOS too)
     partyAlertSoundId = 6674,    -- sound for that: bell toll (0 = none)
+    gyTrack = true,         -- count kills and deaths for the graveyard (Graveyard.lua)
+    gyChat = true,          -- chat line for each graveyard kill, death and level up
 }
 
 local db
@@ -100,6 +102,10 @@ local function Safe(where, f, ...)
         Print(("error in %s: %s"):format(where, msg))
     end
 end
+
+-- for Graveyard.lua, which loads after this file
+function HS.DB() return db end
+HS.seen, HS.Usable, HS.Print, HS.Safe = seen, Usable, Print, Safe
 
 local function NameplateRange()
     return tonumber(GetCVar("nameplateMaxDistance") or "") or 41
@@ -3109,6 +3115,14 @@ Button("Open blacklist", 160, subtitle, 0, Y - 2, function() if HS.OpenBlacklist
 Button("Open history", 160, subtitle, 170, Y - 2, function() if HS.OpenHistory then HS.OpenHistory() end end)
 Y = Y - 30
 
+-- Graveyard (Graveyard.lua)
+Header("Graveyard")
+AddCheck("gyTrack", "Count my kills and deaths for the graveyard", function(v) db.gyTrack = v end)
+AddCheck("gyChat", "Chat line on kills, deaths and new levels", function(v) db.gyChat = v end, 330)
+Button("Open graveyard", 160, subtitle, 0, Y - 2, function() if HS.OpenGraveyard then HS.OpenGraveyard(true) end end)
+Button("Test (level 50)", 160, subtitle, 170, Y - 2, function() if HS.GY then HS.GY.TestToggle(50) end end)
+Y = Y - 30
+
 -- Appearance
 Header("Appearance")
 Dropdown("Box type", BOX_TYPES,
@@ -3687,6 +3701,8 @@ SlashCmdList.HORDESENSE = function(msg)
         HS.RunKosTest()
     elseif cmd == "test" and (arg == "blacklist" or arg == "bl") then
         HS.BLTestToggle()
+    elseif cmd == "test" and (arg:match("^graveyard") or arg:match("^gy")) then
+        if HS.GY then HS.GY.TestToggle(arg:match("(%d+)")) end
     elseif cmd == "test" and arg == "history" then
         HS.HistTestToggle()
     elseif cmd == "test" then
@@ -3696,12 +3712,14 @@ SlashCmdList.HORDESENSE = function(msg)
     elseif cmd == "clicks" then
         clickDebug = not clickDebug
         Print("click report " .. (clickDebug and "on: click a row and look at chat" or "off"))
+    elseif cmd == "graveyard" or cmd == "gy" then
+        if HS.OpenGraveyard then HS.OpenGraveyard() end
     elseif cmd == "history" or cmd == "log" then
         if HS.OpenHistory then HS.OpenHistory() end
     elseif cmd == "config" or cmd == "options" then
         OpenSettings()
     else
-        Print("/hs on | off | sound | chat | test | test party | test targeted | test kos | test blacklist | test history | history | config | debug | faction horde or alliance")
+        Print("/hs on | off | sound | chat | test | test party | test targeted | test kos | test blacklist | test history | test graveyard [level] | history | graveyard | config | debug | faction horde or alliance")
         Print("blacklist: /hs bl | bl add [Name] [note] | bl remove [Name] | bl list | bl send | bl clear")
         Print(("status: %s, sound %s, counting %s"):format(
             db.enabled and "on" or "off", db.sound and "on" or "off", db.faction))

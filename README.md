@@ -42,6 +42,14 @@ Keep a list of Horde players you never want to miss:
 - **Blacklist page:** Options > AddOns > HordeSense > Blacklist lists every player with your note, when you last saw them (and where) and how many times. Edit notes, remove players or clear the list there. The list is saved per account, so all your characters share it.
 - **Your group:** when a party or raid member running HordeSense spots a player on your blacklist, you get the KOS warning too ("spotted by ..."). "Send my list to group" (or `/hs bl send`) offers your list to your party/raid; each member gets a popup and chooses to accept or ignore it. Accepting adds the players they don't have yet and keeps their own notes. Nothing goes to your guild or public channels.
 
+## Graveyard
+
+`/hs gy` (or "Open graveyard" in the options) opens a pixel-art graveyard. Every Horde player you fought gets a grave labelled **kills/deaths**: how often you killed them (green) and how often they killed you (red). Graves grow with the number of fights (wooden cross, small stone, headstone, obelisk, crypt), players who beat you more often than you beat them get a red-eyed ghost, and fresh graves have fresh dirt. Hover a grave for level, class, last fight and zone; right-click it for a blacklist note. Sort by most fought, most kills, nemesis, newest or name.
+
+The graveyard has levels 1 to 100 that rise with your total kills: level L needs L x L kills (4 kills for level 2, 100 for level 10, 2,500 for level 50, 10,000 for level 100). Each level adds one decoration (fence, crows, candles, a chapel, a bell tower, bats, wisps, ghosts, fog, fireflies, a reaper statue...) and level 100 turns the moon red. Most of it is animated.
+
+How kills and deaths are counted: WoW Forever doesn't let addons read the combat log, so HordeSense goes by what it can see. A kill is the game's "X dies, honorable kill" message, or a Horde player you were targeting who drops dead in front of you (and stays dead for 3 seconds, so Feign Death doesn't count). A death goes to the Horde player who was targeting you when you died. So kills you take part in from outside targeting range without an honor message, or deaths to someone not targeting you (or to a mob while a Horde player had you targeted), can be missed or misplaced. Turn counting off, or its chat lines, in the options. `/hs test graveyard 50` shows sample graves at any level (run `/hs test graveyard` again to turn it off).
+
 ## History
 
 Options > AddOns > HordeSense > History (or `/hs history`) lists every Horde player you met, newest first: when, where, their level and class. Meeting the same player again after a minute away is a new line. The last 1,000 are kept, 50 per page (Previous/Next), and shared by all your characters. Blacklisted players have a red skull, and each line has a button to add that player to your blacklist (or remove them). "Clear history" empties it without touching the blacklist.
@@ -62,6 +70,7 @@ Open Options > AddOns > HordeSense (or `/hs config`, or right-click the counter)
 - `/hs test targeted` shows a fake "targeted by" banner and eye
 - `/hs test kos` shows a fake KOS banner
 - `/hs test blacklist` and `/hs test history` add sample players to those pages (run again to remove them)
+- `/hs gy` opens the graveyard; `/hs test graveyard [level]` shows it with sample graves
 - `/hs history` opens the history page
 - `/hs bl` opens the blacklist page; `/hs bl add [Name] [note]`, `/hs bl remove [Name]`, `/hs bl list`, `/hs bl send`, `/hs bl clear`
 - `/hs faction alliance` (or `horde`) changes which faction to warn about

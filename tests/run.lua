@@ -4,6 +4,7 @@ REPO = REPO or (HERE .. "/..")
 dofile(HERE .. "/stub.lua")
 local chunk = assert(loadfile(REPO .. "/HordeSense.lua"))
 chunk("HordeSense")
+for _, f in ipairs({ "GraveyardArt.lua", "Graveyard.lua" }) do assert(loadfile(REPO .. "/" .. f))("HordeSense") end
 local HS = HordeSenseFrame
 local onEvent = HS._scripts.OnEvent
 onEvent(HS, "ADDON_LOADED", "HordeSense")
@@ -134,3 +135,69 @@ slash("test history") assert(#HordeSenseDB.history == math.min(1000, hn + 70))
 slash("test history")
 for _, h in ipairs(HordeSenseDB.history) do assert(not h.test) end
 print("TEST DATA OK")
+
+-- graveyard: kills from the honor message and from a targeted enemy dying,
+-- deaths from who was targeting me, levels = sqrt(kills)
+local GY = HS.GY
+assert(GY and HordeSenseDB.gyTrack and HordeSenseDB.gyChat)
+assert(GY.Level(0) == 1 and GY.Level(3) == 1 and GY.Level(4) == 2 and GY.Level(99) == 9 and GY.Level(100) == 10)
+assert(GY.Level(9999) == 99 and GY.Level(10000) == 100 and GY.Level(50000) == 100 and #GY.UNLOCKS == 100)
+assert(GY.HonorName("Gorzak dies, honorable kill Rank: Scout (Estimated Honor Points: 12)") == "Gorzak")
+COMBATLOG_HONORGAIN = "%s dies, honorable kill Rank: %s (Estimated Honor Points: %d)"
+local GEV = function(e, ...) GY.events._scripts.OnEvent(GY.events, e, ...) end
+GEV("CHAT_MSG_COMBAT_HONOR_GAIN", "Gorzak-Realm dies, honorable kill Rank: Scout (Estimated Honor Points: 12)")
+assert(HordeSenseDB.graves.Gorzak.k == 1 and HordeSenseDB.gyKills == 1)
+GEV("CHAT_MSG_COMBAT_HONOR_GAIN", "Gorzak dies, honorable kill Rank: Scout (Estimated Honor Points: 12)")
+assert(HordeSenseDB.graves.Gorzak.k == 1, "same kill twice within a minute counts once")
+-- a targeted enemy dies in front of me
+advance(70)
+STUB_UNITS.target = { player = true, faction = "Horde", guid = "gK", name = "Mokra", level = 57 }
+HS._scripts.OnEvent(HS, "PLAYER_TARGET_CHANGED")
+local dead = false
+UnitIsDeadOrGhost = function(u) return u == "target" and dead end
+GY.Tick() advance(0.25) GY.Tick()
+dead = true
+advance(0.25) GY.Tick()
+advance(1) GY.Tick()
+assert(not (HordeSenseDB.graves.Mokra and HordeSenseDB.graves.Mokra.k > 0), "not before 3 s")
+advance(2.5) GY.Tick()
+assert(HordeSenseDB.graves.Mokra.k == 1 and HordeSenseDB.graves.Mokra.lv == 57, "seen kill")
+-- feign death: up again within 3 s does not count
+STUB_UNITS.target = { player = true, faction = "Horde", guid = "gH", name = "Huntz" }
+HS._scripts.OnEvent(HS, "PLAYER_TARGET_CHANGED")
+dead = false GY.Tick() advance(0.25) dead = true GY.Tick() advance(1) dead = false GY.Tick() advance(3) GY.Tick()
+assert(not HordeSenseDB.graves.Huntz, "feign death")
+UnitIsDeadOrGhost = function() return false end
+-- death: the player targeting me when I die
+local oldTM = HS.IsTargetingMe
+HS.IsTargetingMe = function(g) return g == "gH" end
+for i = 1, 8 do advance(0.25) GY.Tick() end
+GEV("PLAYER_DEAD")
+assert(HordeSenseDB.graves.Huntz.d == 1 and HordeSenseDB.gyDeaths == 1, "death")
+HS.IsTargetingMe = function() return false end
+GEV("PLAYER_DEAD")
+assert(HordeSenseDB.gyDeaths == 1, "nobody on me: no death recorded")
+HS.IsTargetingMe = oldTM
+-- level up at 4 kills
+HordeSenseDB.gyKills = 3
+GY.AddKill("Levelguy")
+assert(HordeSenseDB.gyKills == 4 and GY.toast and GY.toast:IsShown())
+-- tracking off
+HordeSenseDB.gyTrack = false
+GEV("CHAT_MSG_COMBAT_HONOR_GAIN", "Offguy dies, honorable kill Rank: Scout (Estimated Honor Points: 12)")
+assert(not HordeSenseDB.graves.Offguy)
+HordeSenseDB.gyTrack = true
+-- the window, with real and test data, at every level
+slash("graveyard")
+assert(GY.frame:IsShown())
+for _ = 1, 30 do advance(0.05) GY.frame._scripts.OnUpdate(GY.frame, 0.05) end
+for _, lv in ipairs({ "1", "25", "58", "99", "100" }) do
+  slash("test graveyard " .. lv)
+  for _ = 1, 20 do advance(0.07) GY.frame._scripts.OnUpdate(GY.frame, 0.07) end
+end
+slash("test graveyard")
+assert(not GY.test)
+GY.ui.sortBtn._scripts.OnClick(GY.ui.sortBtn)
+GY.frame._scripts.OnUpdate(GY.frame, 0.05)
+slash("gy") assert(not GY.frame:IsShown())
+print("GRAVEYARD OK")

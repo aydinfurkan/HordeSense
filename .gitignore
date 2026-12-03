@@ -1,3 +1,4 @@
 .release/
 *.zip
 .env
+tools/out/
