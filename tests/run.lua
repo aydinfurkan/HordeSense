@@ -172,12 +172,39 @@ UnitIsDeadOrGhost = function() return false end
 local oldTM = HS.IsTargetingMe
 HS.IsTargetingMe = function(g) return g == "gH" end
 for i = 1, 8 do advance(0.25) GY.Tick() end
-GEV("PLAYER_DEAD")
+GEV("PLAYER_DEAD") advance(1.1) runTimers(GetTime())
 assert(HordeSenseDB.graves.Huntz.d == 1 and HordeSenseDB.gyDeaths == 1, "death")
 HS.IsTargetingMe = function() return false end
-GEV("PLAYER_DEAD")
+advance(3)
+GEV("PLAYER_DEAD") advance(1.1) runTimers(GetTime())
 assert(HordeSenseDB.gyDeaths == 1, "nobody on me: no death recorded")
+-- with a death recap: the killing blow decides, even over who targeted me
+HS.IsTargetingMe = function(g) return g == "gH" end
+for i = 1, 8 do advance(0.25) GY.Tick() end
+C_DeathRecap = { GetRecapEvents = function() return {
+  { timestamp = 5, sourceGUID = "Player-1-AAA", sourceName = "Stabby" },
+  { timestamp = 9, sourceGUID = "Player-1-BBB", sourceName = "Finisher" },
+  { timestamp = 7, sourceGUID = "Creature-0-1", sourceName = "Wolf" } } end }
+GEV("PLAYER_DEAD") advance(1.1) runTimers(GetTime())
+assert(HordeSenseDB.graves.Finisher.d == 1 and not (HordeSenseDB.graves.Huntz.d > 1), "recap killer")
+C_DeathRecap = { GetRecapEvents = function() return { { timestamp = 3, sourceGUID = "Creature-0-1", sourceName = "Wolf" } } end }
+for i = 1, 8 do advance(0.25) GY.Tick() end
+GEV("PLAYER_DEAD") advance(1.1) runTimers(GetTime())
+assert(HordeSenseDB.graves.Huntz.d == 1 and not HordeSenseDB.graves.Wolf, "killed by a mob: no Horde death")
+C_DeathRecap = nil
 HS.IsTargetingMe = oldTM
+-- the honor kill counter goes up without a message: the enemy just seen dying
+advance(70)
+STUB_UNITS.nameplate3 = { player = true, faction = "Horde", guid = "gN", name = "Nearby" }
+HS._scripts.OnEvent(HS, "NAME_PLATE_UNIT_ADDED", "nameplate3")
+UnitIsDeadOrGhost = function(u) return u == "nameplate3" and dead end
+dead = false GY.Tick() advance(0.25) dead = true GY.Tick()
+GEV("PLAYER_PVP_KILLS_CHANGED") advance(0.6) runTimers(GetTime())
+assert(HordeSenseDB.graves.Nearby and HordeSenseDB.graves.Nearby.k == 1, "hk credit")
+UnitIsDeadOrGhost = function() return false end
+STUB_UNITS.nameplate3 = nil
+HS._scripts.OnEvent(HS, "NAME_PLATE_UNIT_REMOVED", "nameplate3")
+slash("gy debug") slash("gy debug")
 -- level up at 4 kills
 HordeSenseDB.gyKills = 3
 GY.AddKill("Levelguy")

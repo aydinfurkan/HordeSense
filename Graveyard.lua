@@ -269,6 +269,7 @@ function GY.AddKill(name, info, how)
     db.gyKills = db.gyKills + 1
     local after = GY.Level(db.gyKills)
     Say(("+1 grave for %s (%s)"):format(name, Counts(e)))
+    if GY.Debug then GY.Debug("kill counted from " .. tostring(how or "?")) end
     if after > before then GY.LevelUp(after) end
     GY.Refresh()
 end
@@ -302,6 +303,13 @@ do
         return ok and Usable(d) and d or false
     end
 
+    local died = {}       -- guid -> { at, name, info, mine }: enemies seen dying
+
+    local function Debug(msg)
+        if GY.debug then HS.Print("|cff88ccff[gy]|r " .. msg) end
+    end
+    GY.Debug = Debug
+
     local function Look(unit, now)
         if not UnitExists(unit) then return end
         local g = UnitGUID(unit)
@@ -311,9 +319,12 @@ do
         if not IsDead(unit) then
             aliveAt[g] = now
             pending[g] = nil   -- up again: it was Feign Death
-        elseif aliveAt[g] and now - aliveAt[g] < 2 and not pending[g]
-            and targetAt[g] and now - targetAt[g] <= MINE then
-            pending[g] = { at = now, name = e.name, info = e.details }
+            died[g] = nil
+        elseif aliveAt[g] and now - aliveAt[g] < 2 and not died[g] then
+            local mine = targetAt[g] and now - targetAt[g] <= MINE
+            died[g] = { at = now, name = e.name, info = e.details, mine = mine }
+            Debug(("%s died (%s)"):format(e.name, mine and "you had them targeted" or "not your target"))
+            if mine and not pending[g] then pending[g] = { at = now, name = e.name, info = e.details } end
         end
     end
 
@@ -347,9 +358,47 @@ do
             for g, v in pairs(aliveAt) do if now - v > 120 then aliveAt[g] = nil end end
             for g, v in pairs(targetAt) do if now - v > 120 then targetAt[g] = nil end end
             for g, m in pairs(marks) do if now - m.last > 60 then marks[g] = nil end end
+            for g, d in pairs(died) do if now - d.at > 120 then died[g] = nil end end
         end
     end
     C_Timer.NewTicker(0.25, function() HS.Safe("graveyard", GY.Tick) end)
+
+    -- The game counted an honorable kill (PLAYER_PVP_KILLS_CHANGED) but
+    -- didn't say who: the enemy we just saw die, the one I targeted first.
+    function GY.CreditRecentDeath(now)
+        now = now or GetTime()
+        local best
+        for g, d in pairs(died) do
+            if not d.counted and now - d.at <= 6
+                and (not best or (d.mine and not best.mine) or (d.mine == best.mine and d.at > best.at)) then
+                best = d
+                best.g = g
+            end
+        end
+        if not best then Debug("honorable kill, but nobody seen dying") return end
+        best.counted = true
+        pending[best.g] = nil
+        GY.AddKill(best.name, best.info, "hk")
+    end
+
+    -- the killing blow from the game's death recap, if this client has it
+    -- and hands the values out: name and GUID of who hit last
+    function GY.RecapKiller()
+        local get = (C_DeathRecap and C_DeathRecap.GetRecapEvents) or DeathRecap_GetEvents
+        if not get then return nil, "no death recap API" end
+        local ok, events = pcall(get)
+        if not ok or type(events) ~= "table" or #events == 0 then return nil, "no recap events" end
+        local last, lastT
+        for i, ev in ipairs(events) do
+            local t = ev.timestamp
+            if not Usable(t) then t = -i end   -- unknown time: keep the list order
+            if not lastT or t > lastT then last, lastT = ev, t end
+        end
+        local g, name = last.sourceGUID, last.sourceName
+        if not Usable(g) or not Usable(name) then return nil, "recap values are hidden" end
+        if type(g) ~= "string" or type(name) ~= "string" then return nil, "recap has no source" end
+        return { guid = g, name = name, player = g:find("^Player%-") ~= nil, pet = g:find("^Pet%-") ~= nil }
+    end
 
     -- the likely killer: targeting me at the moment I died, longest first
     function GY.Killer(now)
@@ -382,23 +431,82 @@ do
     local ev = CreateFrame("Frame")
     GY.events = ev
     ev:RegisterEvent("CHAT_MSG_COMBAT_HONOR_GAIN")
+    ev:RegisterEvent("PLAYER_PVP_KILLS_CHANGED")
     ev:RegisterEvent("PLAYER_DEAD")
+    local hks       -- honorable kills this session, as last read
+    local function SessionHKs()
+        if not GetPVPSessionStats then return nil end
+        local ok, n = pcall(GetPVPSessionStats)
+        if ok and Usable(n) and type(n) == "number" then return n end
+    end
+    local honorAt = 0
     ev:SetScript("OnEvent", function(_, event, msg)
         local db = DB()
         if not db or not db.gyTrack or not HS.On() then return end
         if event == "CHAT_MSG_COMBAT_HONOR_GAIN" then
             local name = GY.HonorName(msg)
+            Debug("honor message: " .. (name and ("kill of " .. name) or "no name in it"))
             if not name then return end
+            honorAt = GetTime()
             for g, p in pairs(pending) do
                 if p.name == name then pending[g] = nil end
             end
+            for _, d in pairs(died) do
+                if d.name == name then d.counted = true end
+            end
             HS.Safe("graveyard", GY.AddKill, name, nil, "honor")
+        elseif event == "PLAYER_PVP_KILLS_CHANGED" then
+            local n = SessionHKs()
+            local more = n and hks and n > hks
+            Debug(("honorable kills changed: %s -> %s"):format(tostring(hks), tostring(n)))
+            if n then hks = n end
+            if more or not n then
+                -- give the honor message a moment; it names the player
+                C_Timer.After(0.5, function()
+                    if GetTime() - honorAt > 1 then HS.Safe("graveyard", GY.CreditRecentDeath) end
+                end)
+            end
         elseif event == "PLAYER_DEAD" then
-            local m = GY.Killer()
+            local guess = GY.Killer()
             wipe(marks)
-            if m then HS.Safe("graveyard", GY.AddDeath, m.name, m.info) end
+            -- the death recap fills in a moment after dying
+            C_Timer.After(1, function()
+                local k, why = GY.RecapKiller()
+                if k then
+                    Debug(("death recap: last hit by %s (%s)"):format(k.name, k.guid:match("^(%a+)") or "?"))
+                    if k.player then
+                        local e = HS.seen[k.guid]
+                        HS.Safe("graveyard", GY.AddDeath, k.name, e and e.details)
+                        return
+                    elseif not k.pet then
+                        return   -- a mob, a fall...: not a Horde player's kill
+                    end
+                else
+                    Debug("death recap: " .. tostring(why))
+                end
+                -- no usable recap (or a pet): who was targeting me
+                Debug("targeting guess: " .. (guess and guess.name or "nobody on you"))
+                if guess then HS.Safe("graveyard", GY.AddDeath, guess.name, guess.info) end
+            end)
         end
     end)
+    hks = SessionHKs()
+
+    -- /hs gy debug: say in chat what the game hands out, to see what works
+    function GY.DebugToggle()
+        GY.debug = not GY.debug
+        HS.Print("graveyard debug " .. (GY.debug and "on" or "off"))
+        if not GY.debug then return end
+        local function has(v) return v and "|cff55ff55yes|r" or "|cffff5555no|r" end
+        Debug("death recap API: " .. has((C_DeathRecap and C_DeathRecap.GetRecapEvents) or DeathRecap_GetEvents))
+        Debug("honor kill counter: " .. has(SessionHKs()) .. " (" .. tostring(SessionHKs()) .. ")")
+        Debug("honor message pattern: " .. (COMBATLOG_HONORGAIN and "from the game" or "English fallback"))
+        local t = "target"
+        if UnitExists(t) then
+            local ok, d = pcall(UnitIsDeadOrGhost, t)
+            Debug("target dead check: " .. (ok and (Usable(d) and tostring(d) or "hidden") or "error"))
+        end
+    end
 end
 
 ----------------------------------------------------------------------

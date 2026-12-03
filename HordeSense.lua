@@ -3712,6 +3712,8 @@ SlashCmdList.HORDESENSE = function(msg)
     elseif cmd == "clicks" then
         clickDebug = not clickDebug
         Print("click report " .. (clickDebug and "on: click a row and look at chat" or "off"))
+    elseif (cmd == "graveyard" or cmd == "gy") and arg == "debug" then
+        if HS.GY then HS.GY.DebugToggle() end
     elseif cmd == "graveyard" or cmd == "gy" then
         if HS.OpenGraveyard then HS.OpenGraveyard() end
     elseif cmd == "history" or cmd == "log" then
