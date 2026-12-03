@@ -575,7 +575,8 @@ local function MakeRow(r)
     -- "P" tag on rows that come from a party/raid member
     r.src = r:CreateTexture(nil, "OVERLAY")
     r.src:SetSize(14, 14)
-    r.src:SetPoint("RIGHT", r.right, "LEFT", -5, 0)
+    -- a fixed column, so the tags line up whatever the level/time text is
+    r.src:SetPoint("RIGHT", r, "RIGHT", -50, 0)
     r.src:SetColorTexture(1, 0.6, 0.2, 1)
     Round(r, r.src)
     r.srcText = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -633,7 +634,7 @@ local function StyleRow(r, count, level, name, color, classTag, pct, enemy, dead
     r.cls:SetDesaturated(dead and true or false)
     r.text:SetWidth(0)
     r.text:SetText((kos and HS.KOS_ICON or "") .. hex .. (name or "?") .. "|r")
-    r.text:SetWidth(math.min(r.text:GetStringWidth() + 1, ROW_W - 64))
+    r.text:SetWidth(math.min(r.text:GetStringWidth() + 1, ROW_W - 86))
     r.badge:SetShown(count > 0)
     r.badgeText:SetText(count > 0 and count or "")
     r.right:SetText(dead and SKULL or (LevelHex(level) .. LevelText(level) .. "|r"))
