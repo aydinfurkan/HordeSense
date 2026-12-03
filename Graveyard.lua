@@ -161,27 +161,40 @@ GY.UNLOCKS = UNLOCKS
 ----------------------------------------------------------------------
 local ERAS = {
     [10] = { mood = { 0.86, 0.92, 1 },
-        { "far_crosses", 56, 93, "far" }, { "far_crosses", 264, 93, "far" } },
+        { "far_crosses", 56, 93, "far", enter = "rise" }, { "far_crosses", 264, 93, "far", enter = "rise" } },
     [20] = { mood = { 0.92, 0.82, 1 },
-        { "castle", 34, 95, "far" } },
-    [30] = { mood = { 0.8, 1, 0.94 },
-        { "aurora", 150, 52, "sky" } },
+        { "castle", 34, 95, "far", enter = "rise" } },
+    [30] = { mood = { 0.96, 0.84, 0.74 },     -- war camp
+        { "warbanner", 22, 97, "mid", enter = "rise" }, { "warbanner", 62, 97, "mid", enter = "rise" },
+        { "warbanner", 108, 97, "mid", enter = "rise" }, { "warbanner", 212, 97, "mid", enter = "rise" },
+        { "warbanner", 258, 97, "mid", enter = "rise" }, { "warbanner", 298, 97, "mid", enter = "rise" },
+        { "brazier", 128, 101, "mid", enter = "fade" }, { "brazier", 192, 101, "mid", enter = "fade" } },
     [40] = { mood = { 0.82, 0.84, 0.88 },
-        { "dragon", 206, 95, "far" } },
-    [50] = { mood = { 1, 0.86, 0.72 },
-        { "comet", 168, 26, "sky" } },
-    [60] = { mood = { 0.96, 0.84, 0.74 },
-        { "warbanner", 22, 97, "mid" }, { "warbanner", 62, 97, "mid" }, { "warbanner", 108, 97, "mid" },
-        { "warbanner", 212, 97, "mid" }, { "warbanner", 258, 97, "mid" }, { "warbanner", 298, 97, "mid" } },
-    [70] = { mood = { 1, 0.8, 0.62 },
-        { "brazier", 128, 101, "mid" }, { "brazier", 192, 101, "mid" } },
-    [80] = { mood = { 0.74, 0.8, 1 },
-        { "necropolis", 62, 58, "sky" } },
-    [90] = { mood = { 0.68, 0.7, 0.86 },
-        { "clouds", 85, 20, "sky" }, { "clouds", 240, 18, "sky" }, { "bolt", 120, 80, "sky" } },
+        { "dragonskull", 212, 96, "far", enter = "rise" } },
+    [50] = { mood = { 0.8, 1, 0.94 },
+        { "aurora", 150, 52, "sky", enter = "fade" } },
+    [60] = { mood = { 1, 0.86, 0.72 },
+        { "comet", 150, 34, "sky", enter = "streak", scale = 2 } },
+    [70] = { mood = { 0.68, 0.7, 0.86 },
+        { "clouds", 85, 20, "sky", enter = "descend" }, { "clouds", 240, 18, "sky", enter = "descend" },
+        { "bolt", 120, 80, "sky" } },
+    [80] = { mood = { 0.8, 0.88, 0.78 },      -- the dead rise
+        { "risen", 22, 96, "far", enter = "rise", scale = 2 }, { "risen", 58, 95, "far", enter = "rise", scale = 2 },
+        { "risen", 96, 96, "far", enter = "rise", scale = 2 }, { "risen", 124, 95, "far", enter = "rise", scale = 2 },
+        { "risen", 198, 96, "far", enter = "rise", scale = 2 }, { "risen", 236, 95, "far", enter = "rise", scale = 2 },
+        { "risen", 272, 96, "far", enter = "rise", scale = 2 }, { "risen", 304, 95, "far", enter = "rise", scale = 2 } },
+    [90] = { mood = { 0.74, 0.8, 1 },
+        { "necropolis", 70, 58, "sky", enter = "descend" } },
     [100] = { mood = { 1, 0.55, 0.52 },
-        { "horizon", 160, 97, "far" } },
+        { "horizon", 160, 97, "far", enter = "fade" }, { "necropolis", 70, 58, "sky", tint = "red" } },
 }
+-- the decorations of levels 10, 20 ... 90 come a level early, so the new era has its level to itself
+local EXTRA = {}
+for l = 10, 90, 10 do
+    EXTRA[l - 1] = UNLOCKS[l]
+    UNLOCKS[l] = { "era", 160, 60, "none", "New era" }
+end
+GY.EXTRA = EXTRA
 GY.ERAS = ERAS
 
 -- per sprite: seconds per animation frame (and frame order if not 1..n)
@@ -189,7 +202,7 @@ local ANIM = {
     candle = { 0.12 }, torch = { 0.1 }, lantern = { 0.7 }, pumpkin = { 0.9 },
     cauldron = { 0.22 }, bat = { 0.12 }, wisp = { 0.25 }, ghost = { 0.45 },
     nemesis = { 0.4 }, hand = { 0.6 }, banner = { 0.4 }, chapel = { 1.6 },
-    belltower = { 0.35 }, warbanner = { 0.5 }, brazier = { 0.1 },
+    belltower = { 0.35 }, warbanner = { 0.5 }, brazier = { 0.1 }, risen = { 0.9 },
 }
 
 ----------------------------------------------------------------------
@@ -687,6 +700,20 @@ local function ClassColor(e)
     local c = e.classTag and RAID_CLASS_COLORS and RAID_CLASS_COLORS[e.classTag]
     return c or { r = 1, g = 0.31, b = 0.25 }
 end
+-- what graves are made of, era by era: weathered, stone, marble, sandstone, obsidian, bone
+local MATERIAL = { [0] = { 0.86, 0.76, 0.62 }, { 1, 1, 1 }, { 1, 1, 1 }, { 0.9, 0.95, 1 }, { 0.9, 0.95, 1 },
+    { 1, 0.88, 0.66 }, { 1, 0.88, 0.66 }, { 0.52, 0.48, 0.68 }, { 0.52, 0.48, 0.68 }, { 1, 0.94, 0.8 },
+    { 1, 0.94, 0.8 } }
+function GY.Material(level)
+    local m = MATERIAL[math.floor(math.min(level, 100) / 10)] or MATERIAL[0]
+    return m[1], m[2], m[3]
+end
+-- the level badge: bronze, then silver from level 30, gold from level 70
+function GY.BadgeColor(level)
+    if level >= 70 then return 0.95, 0.75, 0.2, 1 end
+    if level >= 30 then return 0.78, 0.8, 0.86, 1 end
+    return 0.72, 0.45, 0.22, 1
+end
 -- the class emblem beside a grave: sword, staff, bow, daggers, totem...
 local function Emblem(t, stone, e, scale)
     local s = e.classTag and ART.sprites["cl_" .. e.classTag]
@@ -721,6 +748,11 @@ local function Tooltip(self)
     if e.last then GameTooltip:AddDoubleLine("Last fight", date("%b %d %H:%M", e.last), 1, 1, 1, 0.8, 0.8, 0.8) end
     if e.zone then GameTooltip:AddDoubleLine("Where", e.zone, 1, 1, 1, 0.8, 0.8, 0.8) end
     if (e.d or 0) > GY.Kills(e) then GameTooltip:AddLine("Nemesis: they won more often", 1, 0.3, 0.3) end
+    local mine = GY.visit and GY.Data() and GY.Data().graves[self.who]
+    if mine then
+        GameTooltip:AddDoubleLine("You fought them too", ("%d/%d"):format(GY.Kills(mine), mine.d or 0),
+            1, 0.86, 0.35, 1, 0.86, 0.35)
+    end
     if HS.IsKos and HS.IsKos(self.who) then GameTooltip:AddLine("On your blacklist", 1, 0.25, 0.25) end
     if not GY.visit and not GY.test then GameTooltip:AddLine("Right-click: blacklist note", 0.5, 0.5, 0.5) end
     GameTooltip:Show()
@@ -750,6 +782,9 @@ local function BigGrave(i)
     b.mound:SetPoint("BOTTOM", b, "BOTTOM", 0, 26)
     b.stone = NewTex(b, "ARTWORK", 1)
     b.emblem = NewTex(b, "ARTWORK", 2)
+    b.rival = Sprite(b, nil, "star_big", 0, 0, "OVERLAY", 3)
+    b.rival:SetPoint("BOTTOMRIGHT", b.stone, "TOPLEFT", 6, -6)
+    b.rival:Hide()
     b.ghost = NewTex(b, "OVERLAY", 2)
     b.ghost:SetSize(ART.sprites.nemesis.w * PX, ART.sprites.nemesis.h * PX)
     b.ghost.sprite = "nemesis"
@@ -773,6 +808,9 @@ local function MedGrave(i)
     b.stone = NewTex(b, "ARTWORK", 1)
     b.stone:SetPoint("BOTTOM")
     b.emblem = NewTex(b, "ARTWORK", 2)
+    b.rival = Sprite(b, nil, "star", 0, 0, "OVERLAY", 3)
+    b.rival:SetPoint("BOTTOM", b.stone, "TOP", 0, 1)
+    b.rival:Hide()
     b.ghost = NewTex(b, "OVERLAY", 2)
     b.ghost:SetSize(ART.sprites.nemesis.w, ART.sprites.nemesis.h)
     b.ghost:Hide()
@@ -812,20 +850,95 @@ local function SlotsIn(count, spacing, x0, x1)
     return 160 - width / 2
 end
 
+-- candles visitors lit, in front of the gate (only in your own graveyard)
+function GY.ShowCandles()
+    ui.candles = ui.candles or {}
+    local db = DB()
+    local c = (not GY.visit and not GY.test and db and db.gyCandles) or {}
+    local names = {}
+    for n in pairs(c) do names[#names + 1] = n end
+    table.sort(names, function(x, y) return c[x] > c[y] end)
+    for i = 1, GY.CANDLES do
+        local b = ui.candles[i]
+        if not b and names[i] then
+            b = CreateFrame("Frame", nil, scene)
+            b:SetFrameLevel(scene:GetFrameLevel() + 9)
+            b:EnableMouse(true)
+            local sp = ART.sprites.candle
+            b:SetSize(sp.w * PX, sp.h * PX)
+            b.tex = Sprite(b, nil, "candle", 0, 0, "ARTWORK", 0)
+            b.tex:SetAllPoints()
+            GY.AddAnimated(b.tex, "candle", 0, 0)
+            local x = 160 + (i - (GY.CANDLES + 1) / 2) * 6
+            b:SetPoint("BOTTOM", scene, "TOPLEFT", x * PX, -(104 + (i % 2)) * PX)
+            b:SetScript("OnEnter", function(self)
+                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                GameTooltip:AddLine("Lit by " .. (self.who or "?"), 1, 0.86, 0.35)
+                GameTooltip:Show()
+            end)
+            b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            ui.candles[i] = b
+        end
+        if b then
+            b.who = names[i]
+            b:SetShown(names[i] and true or false)
+        end
+    end
+end
+
+-- the six big graves: the most fought, with recent fights counting extra,
+-- and one place kept for your current nemesis
+function GY.FrontSix(list)
+    local now = time()
+    local function bonus(e)
+        local age = now - (e.last or 0)
+        return age < 7 * 86400 and 10 or (age < 30 * 86400 and 4 or 0)
+    end
+    local function fights(e) return GY.Kills(e) + (e.d or 0) end
+    local cand = {}
+    for i = 1, math.min(40, #list) do cand[i] = list[i] end
+    table.sort(cand, function(a, b)
+        local fa, fb = fights(a.e) + bonus(a.e), fights(b.e) + bonus(b.e)
+        if fa ~= fb then return fa > fb end
+        return Importance(a, b)
+    end)
+    local nem, best = nil, -1
+    for _, it in ipairs(list) do
+        local e = it.e
+        if (e.d or 0) >= 2 and (e.d or 0) > GY.Kills(e) then
+            local v = (e.d or 0) + bonus(e)
+            if v > best then nem, best = it, v end
+        end
+    end
+    local out, used = {}, {}
+    for _, it in ipairs(cand) do
+        if #out >= (nem and BIG_MAX - 1 or BIG_MAX) then break end
+        if it ~= nem then out[#out + 1] = it used[it.name] = true end
+    end
+    if nem then out[#out + 1] = nem used[nem.name] = true end
+    return out, used
+end
+
 function GY.Layout()
     if not win then return end
-    local graves = Current()
+    local graves, kills, assists = Current()
     local list = {}
     for name, e in pairs(graves) do list[#list + 1] = { name = name, e = e } end
     table.sort(list, Importance)
+    local mr, mg, mb = GY.Material(GY.Level(GY.Total(kills, assists)))
+    local mine = GY.visit and GY.Data() and GY.Data().graves
+    local six, used = GY.FrontSix(list)
+    local rest = {}
+    for _, it in ipairs(list) do if not used[it.name] then rest[#rest + 1] = it end end
     local idx = 1
     local seenBefore = GY.openedAt or 0
     -- big graves
-    local nBig = math.min(BIG_MAX, #list)
+    local nBig = #six
     for i = 1, nBig do
-        local it, b = list[idx], BigGrave(i)
-        idx = idx + 1
+        local it, b = six[i], BigGrave(i)
         local e = it.e
+        b.stone:SetVertexColor(mr, mg, mb)
+        b.rival:SetShown(mine and mine[it.name] and true or false)
         b.e, b.who = e, it.name
         b:ClearAllPoints()
         b:SetPoint("BOTTOM", scene, "TOPLEFT", BIG_SLOTS[i] * PX, -188 * PX)
@@ -849,6 +962,7 @@ function GY.Layout()
         b:Show()
     end
     for i = nBig + 1, #pools.big do pools.big[i]:Hide() end
+    list = rest
     -- medium graves
     local m = 0
     for _, row in ipairs(MED_ROWS) do
@@ -865,6 +979,8 @@ function GY.Layout()
             b:SetSize(s2.w, s2.h)
             b.stone:SetSize(s2.w, s2.h)
             SetFrame(b.stone, tier, 1)
+            b.stone:SetVertexColor(mr, mg, mb)
+            b.rival:SetShown(mine and mine[it.name] and true or false)
             Emblem(b.emblem, b.stone, e, 1)
             b.ghost:SetShown((e.d or 0) > GY.Kills(e))
             b.ghost:ClearAllPoints()
@@ -887,6 +1003,7 @@ function GY.Layout()
             local b, e = SmallGrave(n), it.e
             b.e, b.who = e, it.name
             local tier = MiniTier(e)
+            b.stone:SetVertexColor(mr, mg, mb)
             local s3 = ART.sprites[tier]
             b:SetSize(s3.w * PX, s3.h * PX)
             SetFrame(b.stone, tier, 1)
@@ -898,6 +1015,7 @@ function GY.Layout()
     for i = n + 1, #pools.small do pools.small[i]:Hide() end
     -- dots, in class colours, getting smaller toward the fence
     local d = 0
+    local extra, xi = GY.visit and GY.visit.extra, 0   -- a visit: the players beyond the 250 sent, as class counts
     for r, row in ipairs(DOT_ROWS) do
         local y, sp = row[1], row[2]
         local count = math.floor((FIELD_X1 - FIELD_X0) / sp)
@@ -905,6 +1023,11 @@ function GY.Layout()
         local x0 = 160 - (count - 1) * sp / 2
         for k = 1, count do
             local it = list[idx]
+            if not it and extra and extra[xi + 1] then
+                xi = xi + 1
+                it = { e = { classTag = extra[xi] } }
+                idx = idx - 1
+            end
             if not it then break end
             idx, d = idx + 1, d + 1
             local t = Dot(d)
@@ -1070,54 +1193,61 @@ local function AddAnimated(t, kind, x, y, extra)
     if extra then for k, v in pairs(extra) do t[k] = v end end
     animated[#animated + 1] = t
 end
+GY.AddAnimated = AddAnimated
+
+-- build the decorations for every level reached (keeps the ones built)
+local function BuildUnlock(l, u, made)
+    local kind, x, y, layer = u[1], u[2], u[3], u[4]
+    if kind == "era" then return end
+    if kind == "fireflies" then
+        for k = 1, 5 do
+            local t = Sprite(front, nil, "firefly", 0, 0, "OVERLAY", 3)
+            AddAnimated(t, "firefly", 20 + ((l * 37 + k * 61) % 280), 110 + ((l * 13 + k * 29) % 80),
+                { speed = 0.3 + (k % 3) * 0.15 })
+            made[#made + 1] = t
+        end
+    elseif kind == "fog" then
+        local s = ART.sprites.fog
+        for k = 0, 4 do
+            local t = Sprite(back, nil, "fog", 0, 0, "OVERLAY", l == 41 and 1 or 2)
+            AddAnimated(t, "fog", k * s.w, l == 41 and 100 or 108, { speed = l == 41 and 3 or -2, tile = s.w })
+            t:SetAlpha(l == 41 and 0.9 or 0.7)
+            made[#made + 1] = t
+        end
+    elseif kind == "shooting" then
+        local t = Sprite(back, nil, "shooting", 0, 0, "ARTWORK", 0)
+        AddAnimated(t, "shooting", 0, 0, { every = l == 58 and 11 or 7 })
+        t:Hide()
+        made[#made + 1] = t
+    elseif kind == "bloodmoon" then
+        made[#made + 1] = ui.moon
+    else
+        local t
+        if layer == "fx" then
+            t = Sprite(kind == "bat" and back or front, nil, kind, 0, 0, "OVERLAY", 1)
+        elseif layer == "front" or layer == "side" then
+            t = Sprite(front, front, kind, x, y, "ARTWORK", 0)
+        elseif layer == "sky" then
+            t = Sprite(scene, scene, kind, x, y, "BACKGROUND", -5)
+        elseif layer == "far" then
+            t = Sprite(scene, scene, kind, x, y, "BORDER", 0)
+        else
+            t = Sprite(scene, scene, kind, x, y, "ARTWORK", kind == "fence" and 0 or 1)
+        end
+        if layer == "fx" or ANIM[kind] or kind == "crow" or kind == "star" or kind == "star_big" then
+            AddAnimated(t, kind, x, y)
+        end
+        made[#made + 1] = t
+    end
+end
 
 -- build the decorations for every level reached (keeps the ones built)
 local function Decorate(level)
     for l = 1, level do
         if not placed[l] then
-            local u = UNLOCKS[l]
-            local kind, x, y, layer = u[1], u[2], u[3], u[4]
             local made = {}
-            if kind == "fireflies" then
-                for k = 1, 5 do
-                    local t = Sprite(front, nil, "firefly", 0, 0, "OVERLAY", 3)
-                    AddAnimated(t, "firefly", 20 + ((l * 37 + k * 61) % 280), 110 + ((l * 13 + k * 29) % 80),
-                        { speed = 0.3 + (k % 3) * 0.15 })
-                    made[#made + 1] = t
-                end
-            elseif kind == "fog" then
-                local s = ART.sprites.fog
-                for k = 0, 4 do
-                    local t = Sprite(back, nil, "fog", 0, 0, "OVERLAY", l == 41 and 1 or 2)
-                    AddAnimated(t, "fog", k * s.w, l == 41 and 100 or 108, { speed = l == 41 and 3 or -2, tile = s.w })
-                    t:SetAlpha(l == 41 and 0.9 or 0.7)
-                    made[#made + 1] = t
-                end
-            elseif kind == "shooting" then
-                local t = Sprite(back, nil, "shooting", 0, 0, "ARTWORK", 0)
-                AddAnimated(t, "shooting", 0, 0, { every = l == 58 and 11 or 7 })
-                t:Hide()
-                made[1] = t
-            elseif kind == "bloodmoon" then
-                made[1] = ui.moon
-            else
-                local t
-                if layer == "fx" then
-                    t = Sprite(kind == "bat" and back or front, nil, kind, 0, 0, "OVERLAY", 1)
-                elseif layer == "front" or layer == "side" then
-                    t = Sprite(front, front, kind, x, y, "ARTWORK", 0)
-                elseif layer == "sky" then
-                    t = Sprite(scene, scene, kind, x, y, "BACKGROUND", -5)
-                elseif layer == "far" then
-                    t = Sprite(scene, scene, kind, x, y, "BORDER", 0)
-                else
-                    t = Sprite(scene, scene, kind, x, y, "ARTWORK", kind == "fence" and 0 or 1)
-                end
-                if layer == "fx" or ANIM[kind] or kind == "crow" or kind == "star" or kind == "star_big" then
-                    AddAnimated(t, kind, x, y)
-                end
-                made[1] = t
-            end
+            BuildUnlock(l, UNLOCKS[l], made)
+            if EXTRA[l] then BuildUnlock(l, EXTRA[l], made) end
             local era = ERAS[l]
             if era then
                 for _, it in ipairs(era) do
@@ -1130,6 +1260,12 @@ local function Decorate(level)
                     else
                         t = Sprite(scene, scene, name, ex, ey, "ARTWORK", 2)
                     end
+                    if it.scale then
+                        local sp = ART.sprites[name]
+                        t:SetSize(sp.w * PX * it.scale, sp.h * PX * it.scale)
+                    end
+                    if it.tint == "red" then t:SetVertexColor(1, 0.35, 0.3) end
+                    t.ex, t.ey, t.enter = ex, ey, it.enter
                     if ANIM[name] or name == "aurora" or name == "necropolis" or name == "comet"
                         or name == "bolt" or name == "clouds" then
                         AddAnimated(t, name, ex, ey)
@@ -1189,6 +1325,8 @@ local function Header()
     local v = GY.visit
     ui.who:SetText(v and v.who or "")
     ui.visitBtn.text:SetText(v and "Back" or "Visit")
+    ui.candleBtn:SetShown(v and not v.candled and true or false)
+    GY.ShowCandles()
     ui.kills.num:SetText(kills)
     ui.assists.num:SetText(assists)
     ui.deaths.num:SetText(deaths)
@@ -1203,12 +1341,29 @@ local function Header()
             end
         end
     end
+    -- the moon fills up toward the next era: full at every tenth level
+    local step = level % 10
+    local phase = step == 0 and 1 or (5 - math.floor((step - 1) / 2.25))
+    ui.badgeFrame:SetColorTexture(GY.BadgeColor(level))
+    -- past 100: the bone throne grows a tier every 1,000 kills
+    local tiers = math.floor((total - GY.KillsFor(MAX_LEVEL)) / 1000)
+    ui.throne:SetShown(total >= GY.KillsFor(MAX_LEVEL))
+    ui.throneHit:SetShown(ui.throne:IsShown())
+    if ui.throne:IsShown() then
+        SetFrame(ui.throne, "throne", math.min(5, tiers) + 1)
+        ui.throne.tiers = tiers
+        ui.throneN:SetText(tiers > 5 and tiers or "")
+    else
+        ui.throneN:SetText("")
+    end
     if level < MAX_LEVEL then
-        SetFrame(ui.moon, "moon", 1)
+        SetFrame(ui.moon, "moon", phase)
         ui.moonGlow:SetVertexColor(1, 1, 1)
+        ui.glowK = phase == 1 and 1 or 0.45
     else
         SetFrame(ui.moon, "bloodmoon", 1)
         ui.moonGlow:SetVertexColor(1, 0.3, 0.25)
+        ui.glowK = 1
     end
     GY.shownLevel = level
     -- new decorations since the window last showed my graveyard: reveal them
@@ -1235,34 +1390,97 @@ function GY.Reveal(from, to)
     from = math.max(from, to - 9)   -- after a long time away, only the newest ten get the show
     local now = GetTime()
     local k = 0
+    local newest
+    for l = from, to do if ERAS[l] then newest = l end end
+    local last = now
     for l = from, to do
         local made = placed[l]
-        if made then
+        if made and l ~= newest then
             local u = UNLOCKS[l]
             local x, y = u[2], u[3]
             if u[1] == "fireflies" or u[1] == "fog" or u[1] == "shooting" then x, y = 160, 120 end
             if u[1] == "bloodmoon" then y = 22 end
+            if ERAS[l] then x, y = ERAS[l][1][2], ERAS[l][1][3] - 10 end
+            if u[1] == "era" and EXTRA[l] then x, y = EXTRA[l][2], EXTRA[l][3] end
             local at = now + 0.6 + math.min(k, 12) * 0.75
+            last = at
             k = k + 1
             for _, t in ipairs(made) do
                 if t ~= ui.moon then t.revealAt = at t:Hide() end
             end
-            if ERAS[l] then   -- a new era: a longer pause, then the whole sky changes
-                at = at + 0.6
-                local it = ERAS[l][1]
-                x, y = it[2], it[3] - 10
-                k = k + 1
-            end
-            reveals[#reveals + 1] = { at = at, made = made, x = x, y = y - 8, first = k == 1, era = ERAS[l] and l }
+            reveals[#reveals + 1] = { at = at, made = made, x = x, y = y - 8, first = k == 1 }
         end
     end
+    -- the newest era gets a scene of its own, last: dim, bell, the new sky, the set piece moving in
+    if newest and placed[newest] then
+        local at = (k > 0 and last + 1.2) or (now + 0.6)
+        for _, t in ipairs(placed[newest]) do
+            if t ~= ui.moon then t.revealAt = at t:Hide() end
+        end
+        local it = ERAS[newest][1]
+        reveals[#reveals + 1] = { at = at, made = placed[newest], x = it[2], y = it[3] - 18, full = newest }
+    end
+end
+-- a click anywhere ends the show
+function GY.SkipReveals()
+    local now = GetTime()
+    for _, r in ipairs(reveals) do r.at = math.min(r.at, now - 10) end
+end
+
+-- the era scene: 0-0.8 s dim, 0.8-3.2 s the set piece moves in, 3.2-4 s light comes back
+local function EnterPos(t, p)
+    local q = 1 - (1 - p) * (1 - p)   -- ease out
+    local x, y = t.ex, t.ey
+    if t.enter == "rise" then y = y + (1 - q) * 22
+    elseif t.enter == "descend" then y = y - (1 - q) * 60
+    elseif t.enter == "streak" then x, y = x + (1 - q) * 160, y - (1 - q) * 40 end
+    Place(t, scene, x, y)
+    t:SetAlpha(q)
+end
+local function RunScene(r, dt)
+    if not r.shown then
+        r.shown = true
+        PlaySound(6674, "Master")   -- a bell tolls
+        for _, t in ipairs(r.made) do t.entering = true end
+    end
+    ui.dim:Show()
+    if dt < 0.8 then
+        ui.dim:SetAlpha(dt / 0.8 * 0.6)
+        return false
+    end
+    if not r.moved then
+        r.moved = true
+        for _, t in ipairs(r.made) do
+            t.revealAt = nil
+            if t ~= ui.moon and t.kind ~= "shooting" and t.kind ~= "bolt" then t:Show() end
+        end
+        GY.ApplyMood(GY.shownLevel or r.full)
+    end
+    local p = math.min(1, (dt - 0.8) / 2.4)
+    for _, t in ipairs(r.made) do
+        if t.ex and t ~= ui.moon then EnterPos(t, p) end
+    end
+    if dt < 3.2 then ui.dim:SetAlpha(0.6) return false end
+    ui.dim:SetAlpha(math.max(0, 0.6 * (1 - (dt - 3.2) / 0.8)))
+    if dt < 4 then return false end
+    ui.dim:Hide()
+    for _, t in ipairs(r.made) do
+        t.entering = nil
+        if t.ex and t ~= ui.moon then EnterPos(t, 1) end
+    end
+    -- and the usual sparkle where it landed
+    r.full, r.shown, r.at, r.landed = nil, true, GetTime(), true
+    r.fx = table.remove(GY.flashPool or {}) or FlashParts()
+    return true
 end
 
 local function RunReveals(now)
     for i = #reveals, 1, -1 do
         local r = reveals[i]
         local dt = now - r.at
-        if dt >= 0 then
+        if r.full and dt >= 0 then
+            RunScene(r, dt)
+        elseif dt >= 0 then
             if not r.shown then
                 r.shown = true
                 r.fx = table.remove(GY.flashPool or {}) or FlashParts()
@@ -1271,15 +1489,11 @@ local function RunReveals(now)
                     if t ~= ui.moon and t.kind ~= "shooting" and t.kind ~= "bolt" then t:Show() end
                 end
                 if r.first then PlaySound(888, "Master") end
-                if r.era then
-                    if not r.first then PlaySound(888, "Master") end
-                    ui.flash.t = 0
-                    GY.ApplyMood(GY.shownLevel or r.era)
-                end
+                GY.ApplyMood(GY.shownLevel or 1)
             end
             local p = math.min(1, dt / 0.9)
             for _, t in ipairs(r.made) do
-                if t ~= ui.moon and not t.kind then t:SetAlpha(p) end
+                if t ~= ui.moon and not t.kind and not r.landed then t:SetAlpha(p) end
             end
             local g = r.fx.glow
             local size = (16 + 40 * p) * PX
@@ -1313,7 +1527,7 @@ local function Animate(self, elapsed)
     for _, a in ipairs(animated) do
         if a.kind == "bolt" then
             local c = (t + a.phase) % 6.5
-            if c < 0.35 and GY.shownLevel and GY.shownLevel >= 90 and not a.revealAt and not a.off then
+            if c < 0.35 and GY.shownLevel and GY.shownLevel >= 70 and not a.revealAt and not a.off then
                 local n = math.floor((t + a.phase) / 6.5)
                 if a.strike ~= n then
                     a.strike = n
@@ -1326,6 +1540,8 @@ local function Animate(self, elapsed)
             else
                 a:Hide()
             end
+        elseif a.entering then
+            -- the era scene moves it
         elseif a:IsShown() or a.kind == "shooting" then
             local kind, ph = a.kind, a.phase
             local an = ANIM[kind]
@@ -1384,7 +1600,7 @@ local function Animate(self, elapsed)
             end
         end
     end
-    ui.moonGlow:SetAlpha(0.55 + 0.2 * math.sin(t * 0.9))
+    ui.moonGlow:SetAlpha((0.55 + 0.2 * math.sin(t * 0.9)) * (ui.glowK or 1))
     MoodStep(elapsed)
     if ui.flash.t then   -- era reveal: the whole scene flashes white
         ui.flash.t = ui.flash.t + elapsed
@@ -1479,6 +1695,7 @@ local function Build()
     win:EnableMouse(true)
     win:RegisterForDrag("LeftButton")
     win:SetScript("OnDragStart", function(self) self:StartMoving() end)
+    win:SetScript("OnMouseDown", function() GY.SkipReveals() end)
     win:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
     win:EnableMouseWheel(true)
     win:SetScript("OnMouseWheel", function(_, delta)
@@ -1512,6 +1729,7 @@ local function Build()
     badge:SetSize(38, 38)
     badge:SetPoint("CENTER", badge2, "CENTER")
     badge:SetColorTexture(0.32, 0.2, 0.05, 1)
+    ui.badgeFrame = badge2
     ui.level = win:CreateFontString(nil, "OVERLAY")
     PixelFont(ui.level, 20)
     ui.level:SetPoint("CENTER", badge, "CENTER", 0, 0)
@@ -1547,8 +1765,8 @@ local function Build()
         btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
         return btn
     end
-    ui.kills = Stat(1, "skulls", 0.4, 1, 0.4, "Kills")
-    ui.deaths = Stat(2, "nemesis", 1, 0.35, 0.35, "Deaths")
+    ui.kills = Stat(1, "skulls", 0.4, 1, 0.4, "Kills HordeSense saw")
+    ui.deaths = Stat(2, "nemesis", 1, 0.35, 0.35, "Deaths HordeSense saw")
     ui.assists = Stat(3, "hand", 0.65, 0.9, 0.65, "Assists")
     ui.kda = win:CreateFontString(nil, "OVERLAY")
     PixelFont(ui.kda, 18)
@@ -1569,9 +1787,21 @@ local function Build()
     end)
     visit:SetPoint("TOPRIGHT", win, "TOPRIGHT", -EDGE - 32, -EDGE - 16)
     ui.visitBtn = visit
+    local cb = FlatButton(win, 26, 22, "", function() GY.LightCandle() end)
+    cb:SetPoint("RIGHT", visit, "LEFT", -6, 0)
+    local ci = Sprite(cb, nil, "candle", 0, 0, "OVERLAY", 1)
+    ci:SetPoint("CENTER", 0, 0)
+    cb:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine("Light a candle", 1, 0.86, 0.35)
+        GameTooltip:Show()
+    end)
+    cb:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    cb:Hide()
+    ui.candleBtn = cb
     ui.who = win:CreateFontString(nil, "OVERLAY")
     PixelFont(ui.who, 12)
-    ui.who:SetPoint("RIGHT", visit, "LEFT", -8, 0)
+    ui.who:SetPoint("RIGHT", cb, "LEFT", -8, 0)
     ui.who:SetTextColor(0.85, 0.82, 1)
 
     -- the scene
@@ -1597,6 +1827,27 @@ local function Build()
     ui.flash:SetAllPoints()
     ui.flash:SetColorTexture(1, 1, 1, 1)
     ui.flash:Hide()
+    -- past level 100: the bone throne, between the mausoleum and the chapel
+    ui.throne = Sprite(scene, scene, "throne", 118, 98, "ARTWORK", 1)
+    ui.throne:Hide()
+    ui.throneN = scene:CreateFontString(nil, "OVERLAY")
+    PixelFont(ui.throneN, 9)
+    ui.throneN:SetPoint("TOP", ui.throne, "BOTTOM", 0, 2)
+    ui.throneN:SetTextColor(1, 0.86, 0.35)
+    ui.throneHit = CreateFrame("Frame", nil, scene)
+    ui.throneHit:SetAllPoints(ui.throne)
+    ui.throneHit:EnableMouse(true)
+    ui.throneHit:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine(("Bone throne %d"):format((ui.throne.tiers or 0) + 1), 1, 0.86, 0.35)
+        GameTooltip:Show()
+    end)
+    ui.throneHit:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    ui.throneHit:Hide()
+    ui.dim = scene:CreateTexture(nil, "OVERLAY", nil, 6)
+    ui.dim:SetAllPoints()
+    ui.dim:SetColorTexture(0, 0, 0, 1)
+    ui.dim:Hide()
     for _, p in ipairs({ { 20, 12 }, { 64, 30 }, { 104, 8 }, { 142, 26 }, { 186, 36 }, { 214, 8 }, { 300, 30 }, { 236, 52 } }) do
         local t = Sprite(scene, scene, "star", p[1], p[2], "BACKGROUND", -5)
         AddAnimated(t, "star", p[1], p[2])
@@ -1721,11 +1972,22 @@ HS.OpenGraveyard = GY.Open
 ----------------------------------------------------------------------
 local PREFIX = "HordeSense"
 local VISIT_MAX = 250        -- graves sent (the most fought)
+GY.CANDLES = 8              -- candles visitors left, kept by the gate
+function GY.LightCandle()
+    local v, db = GY.visit, DB()
+    if not v or v.candled or not db then return end
+    v.candled = true
+    GY.Whisper(("1;%s;gyc"):format(db.faction), v.who)
+    GY.Refresh()
+end
 local CHUNK = 200
 local incoming = {}          -- sender -> { id, parts, got = {} }
 local asked = {}             -- who -> time asked
 
 local function Whisper(msg, to)
+    return GY.Whisper(msg, to)
+end
+function GY.Whisper(msg, to)
     local send = C_ChatInfo and C_ChatInfo.SendAddonMessage
     if send then pcall(send, PREFIX, msg, "WHISPER", to) end
 end
@@ -1742,7 +2004,17 @@ function GY.Payload()
         out[#out + 1] = ("%s~%d~%d~%d~%d~%s"):format(list[i].name, e.k or 0, e.a or 0, e.d or 0, e.lv or 0,
             HS.CLASS_CODE and e.classTag and HS.CLASS_CODE[e.classTag] or "")
     end
-    return ("%d,%d,%d|%s"):format(db.gyKills, db.gyAssists, db.gyDeaths, table.concat(out, "^"))
+    -- everyone beyond the ones sent, as counts per class, so the dots still show
+    local per = {}
+    for i = VISIT_MAX + 1, #list do
+        local code = HS.CLASS_CODE and list[i].e.classTag and HS.CLASS_CODE[list[i].e.classTag]
+        if code then per[code] = (per[code] or 0) + 1 end
+    end
+    local counts = {}
+    for code, n in pairs(per) do counts[#counts + 1] = code .. n end
+    table.sort(counts)
+    return ("%d,%d,%d|%s|%s"):format(db.gyKills, db.gyAssists, db.gyDeaths, table.concat(out, "^"),
+        table.concat(counts, ","))
 end
 
 function GY.Answer(to)
@@ -1765,8 +2037,13 @@ function GY.Answer(to)
 end
 
 function GY.Parse(who, payload)
-    local totals, body = payload:match("^([^|]*)|(.*)$")
+    local totals, body, counts = payload:match("^([^|]*)|([^|]*)|?(.*)$")
     if not totals then return nil end
+    local extra = {}
+    for code, n in (counts or ""):gmatch("(%a)(%d+)") do
+        local tag = HS.CLASS_OF and HS.CLASS_OF[code]
+        for _ = 1, math.min(tonumber(n) or 0, 1500 - #extra) do extra[#extra + 1] = tag end
+    end
     local k, a, d = totals:match("^(%d+),(%d+),(%d+)$")
     local graves = {}
     for item in (body or ""):gmatch("[^%^]+") do
@@ -1779,7 +2056,7 @@ function GY.Parse(who, payload)
         end
     end
     return { who = who, graves = graves, kills = tonumber(k) or 0, assists = tonumber(a) or 0,
-        deaths = tonumber(d) or 0 }
+        deaths = tonumber(d) or 0, extra = extra }
 end
 
 -- from HordeSense.lua's addon message handler (whispers included)
@@ -1791,6 +2068,16 @@ function GY.OnMessage(msg, channel, sender)
     local who = sender and sender:match("^[^-]+") or sender
     if kind == "gyq" then
         GY.Answer(sender)
+    elseif kind == "gyc" then
+        db.gyCandles = db.gyCandles or {}
+        local c = db.gyCandles
+        if c[who] and time() - c[who] < 3600 then return end   -- one an hour from each visitor
+        c[who] = time()
+        local names = {}
+        for n in pairs(c) do names[#names + 1] = n end
+        table.sort(names, function(x, y) return c[x] > c[y] end)
+        for i = GY.CANDLES + 1, #names do c[names[i]] = nil end
+        GY.Refresh()
     elseif kind == "gy" then
         if not asked[who] then return end   -- only graveyards I asked for
         part, parts = tonumber(part), tonumber(parts)

@@ -323,4 +323,46 @@ _G.IsShiftKeyDown = function() return true end
 HordeSenseBar._scripts.OnClick(HordeSenseBar, "LeftButton")
 assert(GY.frame:IsShown(), "shift-click opens")
 _G.IsShiftKeyDown = function() return false end
+-- the front six keep a place for the current nemesis, even when others were fought more
+do
+  local list = {}
+  for i = 1, 10 do list[i] = { name = "P" .. i, e = { k = 50 - i, d = 0, last = time() } } end
+  list[11] = { name = "Nem", e = { k = 0, d = 5, last = time() } }
+  local six, used = GY.FrontSix(list)
+  assert(#six == 6 and used.Nem and six[6].name == "Nem", "nemesis slot")
+end
+-- visits carry class counts for everyone beyond the 250 sent
+do
+  local v = GY.Parse("Bob", "1,2,3|Gorzak~1~0~0~60~W|W3,M2")
+  assert(v and v.graves.Gorzak and #v.extra == 5, "class counts")
+  local old = GY.Parse("Bob", "1,2,3|Gorzak~1~0~0~60~W")
+  assert(old and old.graves.Gorzak and #old.extra == 0, "old payload")
+end
+-- a visitor lights a candle; it stands by my gate
+HS.OnAddonMessage("HordeSense", "1;Horde;gyc", "WHISPER", "Bob")
+assert(HordeSenseDB.gyCandles and HordeSenseDB.gyCandles.Bob, "candle kept")
+GY.Open(true) GY.Refresh()
+assert(GY.ui.candles[1] and GY.ui.candles[1]:IsShown() and GY.ui.candles[1].who == "Bob", "candle shown")
+-- a new era: the scene dims, then the set piece arrives and the light comes back; a click skips
+do
+  local k0 = HordeSenseDB.gyKills
+  HordeSenseDB.gyKills = 400 - HordeSenseDB.gyAssists   -- level 20
+  HordeSenseDB.gySeen = 15
+  slash("gy") slash("gy")
+  if not GY.frame:IsShown() then GY.Open(true) end
+  GY.Refresh()
+  for _ = 1, 60 do advance(0.1) GY.frame._scripts.OnUpdate(GY.frame, 0.1) end
+  assert(GY.ui.dim:IsShown(), "scene dims")
+  GY.frame._scripts.OnMouseDown(GY.frame)
+  for _ = 1, 30 do advance(0.1) GY.frame._scripts.OnUpdate(GY.frame, 0.1) end
+  assert(not GY.ui.dim:IsShown() and HordeSenseDB.gySeen == 20, "scene done")
+  assert(GY.ui.moodTo[2] == GY.ERAS[20].mood[2], "era 20 sky")
+  HordeSenseDB.gyKills = k0
+  GY.Refresh()
+end
+-- past 100 the bone throne grows
+slash("test graveyard 100")
+assert(GY.ui.throne:IsShown(), "throne")
+slash("test graveyard")
+assert(not GY.ui.throne:IsShown())
 print("GRAVEYARD OK")

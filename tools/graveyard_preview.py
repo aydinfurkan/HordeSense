@@ -40,14 +40,18 @@ def eras():
     block = src[src.index('local ERAS = {'):src.index('GY.ERAS')]
     out = {}
     for m in re.finditer(r'\[(\d+)\] = \{ mood = \{ ([\d.]+), ([\d.]+), ([\d.]+) \},(.*?)\},\n(?=    \[|\})', block, re.S):
-        items = [(k, int(x), int(y), layer) for k, x, y, layer in
-                 re.findall(r'\{ "(\w+)", (-?\d+), (-?\d+), "(\w+)" \}', m.group(5))]
+        items = [(k, int(x), int(y), layer, rest) for k, x, y, layer, rest in
+                 re.findall(r'\{ "(\w+)", (-?\d+), (-?\d+), "(\w+)"([^}]*)\}', m.group(5))]
         out[int(m.group(1))] = (tuple(float(m.group(i)) for i in (2, 3, 4)), items)
     return out
 
 
 ATLAS, SPR = load_atlas()
 UN = unlocks()
+for _l in range(10, 100, 10):   # as Graveyard.lua: decorations of the 10s come a level early
+    UN[_l - 2] = [UN[_l - 2], UN[_l - 1]]
+    UN[_l - 1] = ('era', 160, 60, 'none', 'New era')
+UN = [u if isinstance(u, list) else [u] for u in UN]
 ERAS = eras()
 assert len(ERAS) == 10, sorted(ERAS)
 assert len(UN) == 100, len(UN)
@@ -59,9 +63,21 @@ def crop(name, frame=0, scale=PX):
     return ATLAS.crop((x, y, x + w, y + h)).resize((w * scale, h * scale), Image.NEAREST)
 
 
-def put(img, name, x, y, ox=0, oy=0, frame=0, alpha=1.0):
+def tinted(s, rgb):
+    r, g, b, a = s.split()
+    return Image.merge('RGBA', (r.point(lambda v: int(v * rgb[0])), g.point(lambda v: int(v * rgb[1])),
+                                b.point(lambda v: int(v * rgb[2])), a))
+
+
+MATERIAL = [(0.86, 0.76, 0.62), (1, 1, 1), (1, 1, 1), (0.9, 0.95, 1), (0.9, 0.95, 1), (1, 0.88, 0.66),
+            (1, 0.88, 0.66), (0.52, 0.48, 0.68), (0.52, 0.48, 0.68), (1, 0.94, 0.8), (1, 0.94, 0.8)]
+
+
+def put(img, name, x, y, ox=0, oy=0, frame=0, alpha=1.0, scale=PX, tint=None):
     """bottom centre at art pixel (x, y) of the scene."""
-    s = crop(name, frame)
+    s = crop(name, frame, scale=scale)
+    if tint:
+        s = tinted(s, tint)
     if alpha < 1:
         a = s.getchannel('A').point(lambda v: int(v * alpha))
         s.putalpha(a)
@@ -109,10 +125,13 @@ def render(level, graves, kills, assists, deaths, gate=0, page=False):
     glow = crop('glow', scale=PX * 2)
     glow.putalpha(glow.getchannel('A').point(lambda v: int(v * 0.65)))
     scene.alpha_composite(glow, (262 * PX - glow.width // 2, 21 * PX - glow.height // 2))
-    put(scene, 'bloodmoon' if level >= 100 else 'moon', 262, 32)
+    step = level % 10
+    phase = 0 if step == 0 else 4 - int((step - 1) / 2.25)
+    put(scene, 'bloodmoon' if level >= 100 else 'moon', 262, 32, frame=0 if level >= 100 else phase)
     for x, y in ((20, 12), (64, 30), (104, 8), (142, 26), (186, 36), (214, 8), (300, 30), (236, 52)):
         put(scene, 'star', x, y)
-    got = UN[:level]
+    got = [u for lst in UN[:level] for u in lst]
+    mat = MATERIAL[min(level, 100) // 10]
     order = {'sky': 0, 'far': 1, 'mid': 2, 'fx': 4, 'side': 5, 'front': 5}
 
     def draw_layer(layers):
@@ -134,16 +153,18 @@ def render(level, graves, kills, assists, deaths, gate=0, page=False):
         for l in sorted(ERAS):
             if l > level:
                 continue
-            for k, x, y, ly in ERAS[l][1]:
+            for k, x, y, ly, rest in ERAS[l][1]:
                 if ly != layer:
                     continue
                 if ly == 'sky' and l != max(e for e in ERAS if e <= level):
                     continue
                 if k == 'bolt':
-                    if level >= 90:
+                    if l == max(e for e in ERAS if e <= level):
                         put(scene, k, 200, y)
                     continue
-                put(scene, k, x, y, alpha={'aurora': 0.8}.get(k, 1))
+                sc = PX * 2 if 'scale = 2' in rest else PX
+                put(scene, k, x, y, alpha={'aurora': 0.8}.get(k, 1), scale=sc,
+                    tint=(1, 0.35, 0.3) if 'red' in rest else None)
 
     draw_layer({'sky'})
     draw_eras('sky')
@@ -160,6 +181,8 @@ def render(level, graves, kills, assists, deaths, gate=0, page=False):
         scene.paste(Image.merge('RGBA', (r, g, b, a)), (0, 0))
     draw_layer({'mid'})
     draw_eras('mid')
+    if kills + assists >= 10000:
+        put(scene, 'throne', 118, 98, frame=min(5, (kills + assists - 10000) // 1000))
     # the field: big graves in front, then half-size, tiny, and dots
     gd = ImageDraw.Draw(scene)
     lst = sorted(graves, key=lambda g: -(g[1] + g[2] + g[3]))
@@ -193,7 +216,7 @@ def render(level, graves, kills, assists, deaths, gate=0, page=False):
                 break
             g = small[si]
             f = g[1] + g[2] + g[3]
-            put(scene, 'm_head' if f >= 6 else 'm_stone' if f >= 3 else 'm_cross', round(x0 + k * sp), y)
+            put(scene, 'm_head' if f >= 6 else 'm_stone' if f >= 3 else 'm_cross', round(x0 + k * sp), y, tint=mat)
             si += 1
     mi = 0
     for (y, count, sp) in ((160, 12, 22), (147, 13, 20)):
@@ -202,7 +225,7 @@ def render(level, graves, kills, assists, deaths, gate=0, page=False):
             if mi >= len(med):
                 break
             g = med[mi]
-            s1 = crop(tier(g[1] + g[2] + g[3]), scale=1)
+            s1 = tinted(crop(tier(g[1] + g[2] + g[3]), scale=1), mat)
             cx = int((x0 + k * sp) * PX)
             scene.alpha_composite(s1, (cx - s1.width // 2, y * PX - s1.height))
             if 'cl_' + g[4] in SPR:
@@ -220,7 +243,7 @@ def render(level, graves, kills, assists, deaths, gate=0, page=False):
         bottom = 188 * PX
         mound = crop('mound')
         scene.alpha_composite(mound, (cx - mound.width // 2, bottom - 26 - mound.height))
-        s = crop(tier(k + a + dd))
+        s = tinted(crop(tier(k + a + dd)), mat)
         scene.alpha_composite(s, (cx - s.width // 2, bottom - 30 - s.height))
         if 'cl_' + cls in SPR:
             em = crop('cl_' + cls)
@@ -275,7 +298,7 @@ def render(level, graves, kills, assists, deaths, gate=0, page=False):
     # header: level badge, kills / assists / deaths, Visit
     d = ImageDraw.Draw(img)
     bx, by = EDGE + 8, EDGE + 4
-    d.rectangle((bx, by, bx + 41, by + 41), fill=(242, 191, 51, 255))
+    d.rectangle((bx, by, bx + 41, by + 41), fill=(242, 191, 51, 255) if level >= 70 else (199, 204, 219, 255) if level >= 30 else (184, 115, 56, 255))
     d.rectangle((bx + 2, by + 2, bx + 39, by + 39), fill=(82, 51, 13, 255))
     text(d, (bx + 21, by + 21), str(level), 20, (255, 220, 90, 255), 'mm')
     cy = by + 21

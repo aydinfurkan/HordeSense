@@ -48,11 +48,13 @@ Keep a list of Horde players you never want to miss:
 
 - The header is your score: level, kills, deaths, assists and your KDA ((kills + assists) / deaths), plus Visit.
 - The gate swings open when you hover it. Click it to list everyone you fought: **Kills** and **Killed by**, 10 players a page, with < > buttons or the mouse wheel to turn pages, and Back to return to the graveyard.
-- **Visit...** shows party members running HordeSense and your online friends; pick one (or `/hs gy visit Name`) to see their graveyard (their totals and their 250 most fought players). "Let my party and friends visit my graveyard" in the options turns sharing yours off.
+- **Visit...** shows party members running HordeSense and your online friends; pick one (or `/hs gy visit Name`) to see their graveyard (their totals, their 250 most fought players and everyone else as dots). Players you both fought get a gold star. The candle button leaves a candle by their gate. "Let my party and friends visit my graveyard" in the options turns sharing yours off.
 - Ctrl + mouse wheel resizes the window.
-- Levels 1 to 100 rise with your kills including assists: level L needs L x L kills (4 kills for level 2, 100 for level 10, 2,500 for level 50, 10,000 for level 100). Every 10th level starts a new era that changes the whole graveyard: a big set piece and a new sky, revealed with a flash. Each other level adds one decoration, kept as a surprise: what you unlocked since you last looked appears with a flash and sparkles when you open the graveyard (fence, crows, candles, a chapel, a bell tower, bats, wisps, ghosts, fog, fireflies, a reaper statue...) and level 100 turns the moon red. Most of it is animated.
+- Levels 1 to 100 rise with your kills including assists: level L needs L x L kills (4 kills for level 2, 100 for level 10, 2,500 for level 50, 10,000 for level 100). Every 10th level starts a new era that changes the whole graveyard. Each other level adds something new. What you unlocked since you last looked appears when you open the graveyard; what it is stays a surprise. Click to skip the show.
 
-How kills and deaths are counted: WoW Forever doesn't let addons read the combat log, so HordeSense uses the signals other Forever PvP addons use. A kill is your (or your pet's) killing blow from the game's kill event; the "X dies, honorable kill" message; the honorable-kill counter going up while a Horde player is seen dying nearby (an assist); or, as a last resort, a Horde player you were targeting who drops dead in front of you (dead for 3 seconds, so Feign Death doesn't count). A death goes to whoever landed the killing blow in the game's death recap (a mob or a fall counts for nobody); if the recap can't be read, to the one Horde player who had you targeted in the last 6 seconds, and to nobody if several did. Kills out of sight can still be missed. `/hs gy debug` prints each of these signals in chat as they happen, to see which ones your client gives. Turn counting off in the options. `/hs test graveyard 50` shows sample graves at any level (run `/hs test graveyard` again to turn it off).
+The totals count only the kills and deaths HordeSense saw, so they won't match the game's honorable kills.
+
+How kills and deaths are counted: WoW Forever doesn't let addons read the combat log, so HordeSense uses the signals other Forever PvP addons use. A kill is your (or your pet's) killing blow from the game's kill event; the "X dies, honorable kill" message; the honorable-kill counter going up while a Horde player is seen dying nearby (an assist); or, as a last resort, a Horde player you were targeting who drops dead in front of you (dead for 3 seconds, so Feign Death doesn't count). A death goes to whoever landed the killing blow in the game's death recap (a mob or a fall counts for nobody); if the recap can't be read, to the one Horde player who had you targeted in the last 6 seconds, and to nobody if several did. Kills out of sight can still be missed. `/hs gy debug` prints each of these signals in chat as they happen, to see which ones your client gives. Turn counting off in the options.
 
 ## History
 
@@ -74,7 +76,7 @@ Open Options > AddOns > HordeSense (or `/hs config`, or right-click the counter)
 - `/hs test targeted` shows a fake "targeted by" banner and eye
 - `/hs test kos` shows a fake KOS banner
 - `/hs test blacklist` and `/hs test history` add sample players to those pages (run again to remove them)
-- `/hs gy` opens the graveyard; `/hs test graveyard [level]` shows it with sample graves
+- `/hs gy` opens the graveyard
 - `/hs history` opens the history page
 - `/hs bl` opens the blacklist page; `/hs bl add [Name] [note]`, `/hs bl remove [Name]`, `/hs bl list`, `/hs bl send`, `/hs bl clear`
 - `/hs faction alliance` (or `horde`) changes which faction to warn about

@@ -643,10 +643,85 @@ def horizon():
     return c.rows()
 
 
+def dragonskull():
+    """a giant skull and ribs arching up over the horizon."""
+    c = Canvas(120, 44)
+    for i, (cx, r) in enumerate(((12, 8), (28, 12), (46, 15), (65, 16), (84, 14))):
+        for a in range(0, 181, 3):          # a rib: half a ring standing on the ground
+            ang = math.radians(a)
+            x = int(round(cx + math.cos(ang) * r * 0.6))
+            y = int(round(43 - math.sin(ang) * r * 1.7))
+            c.px(x, y, 'e')
+            c.px(x + 1, y, 'E')
+    for x in range(6, 92):                  # the spine along the ground
+        c.px(x, 42 - (1 if x % 5 == 0 else 0), 'e')
+        c.px(x, 43, 'E')
+    sk = [
+        "......eeeeeee.........",
+        "....eeeeeeeeeeee......",
+        "..eeeeeeeeeeeeeeeE....",
+        ".eeeKKKeeeeeeeeeeeEE..",
+        "eeeKKKKKeeeeeeeeeeeeE.",
+        "eeeeKKKeeeeeeeeeeeeeee",
+        "eeeeeeeeeeeeEeeEeeEeeE",
+        ".eeeeeeeeeeeKeeKeeKeeK",
+        "..eEeEeEeEe..eEeeEeeE.",
+        "...e.e.e.e...........",
+    ]
+    for y, row in enumerate(sk):
+        for x, ch in enumerate(row):
+            if ch != '.':
+                c.px(97 + x, 33 + y, ch)
+    for k in range(9):                      # horns sweeping back
+        c.px(99 - k, 32 - k // 2, 'E' if k % 3 else 'e')
+        c.px(104 - k, 32 - k, 'e')
+    return c.rows()
+
+
+def risen(f):
+    """a skeleton climbing out of the ground: arms down, then raised."""
+    rows = [
+        ["..eee..", ".eKeKe.", "..eee..", "...e...", ".eeeee.", "e.eee.e", "e.eee.e", "..e.e..", "..e.e..", ".e...e."],
+        ["e.eee.e", "eeKeKee", "..eee..", "...e...", ".eeeee.", "..eee..", "..eee..", "..e.e..", "..e.e..", ".e...e."],
+    ][f]
+    return rows
+
+
+def throne(tiers):
+    base = [
+        "..........eee..........",
+        ".........eKeKe.........",
+        ".........eeeee.........",
+        "...ee.....eEe.....ee...",
+        "..eeee...sssss...eeee..",
+        "..eKKe..eeeeeee..eKKe..",
+        "..eeee.eKeeeeKe..eeee..",
+        "..eEEe.eeeeeeee..eEEe..",
+        "..eeeeeeKeeeKeeeeeeee..",
+        "..eKeKeeeeeeeeeeeKeKe..",
+        ".eeeeeexxxxxxxxxeeeeee.",
+        ".eKeKeexsssssssxeeKeKe.",
+        ".eeeeeexxxxxxxxxeeeeee.",
+        "eeKeeKeeeKeeKeeeKeeKeee",
+        "eeeeeeeeeeeeeeeeeeeeeee",
+    ]
+    pile = []
+    for t in range(tiers):                  # one more row of skulls a tier
+        w = 23 + 2 * (t + 1)
+        pile.append(''.join('e' if i % 3 else 'E' for i in range(w)))
+        pile.append(''.join('K' if i % 3 == 1 else 'e' for i in range(w)))
+    W = 23 + 2 * 5
+    rows = [r.center(W, '.') for r in base] + [r.center(W, '.') for r in pile]
+    H = len(base) + 10
+    return ['.' * W] * (H - len(rows)) + rows
+
+
+sprite('dragonskull', dragonskull())
+sprite('risen', risen(0), risen(1))
+sprite('throne', *[throne(k) for k in range(6)])
 sprite('far_crosses', far_crosses(), outline=False)
 sprite('castle', castle(), outline=False)
 sprite('aurora', aurora(), outline=False)
-sprite('dragon', dragon())
 sprite('comet', comet(), outline=False)
 sprite('warbanner', warbanner(0), warbanner(1))
 sprite('brazier', brazier(0), brazier(1), brazier(2))
@@ -1189,6 +1264,33 @@ sprite('moon', [
     ".....zzzzzzzzzzzz.....",
     ".......zzzzzzzz.......",
 ], outline=False)
+def moon_phase(rows, lit):
+    """keep the right part lit; the shadow covers the left (1 - lit) of the disc."""
+    w = len(rows[0])
+    out = []
+    for y, r in enumerate(rows):
+        xs = [x for x, ch in enumerate(r) if ch != '.']
+        if not xs:
+            out.append(r)
+            continue
+        x0, x1 = xs[0], xs[-1]
+        half = (x1 - x0 + 1) / 2.0
+        cx = (x0 + x1) / 2.0
+        # terminator: an ellipse edge moving from the left limb to the right
+        edge = cx + half * (1 - 2 * lit) * 1.0
+        row = ''
+        for x, ch in enumerate(r):
+            if ch == '.':
+                row += '.'
+            elif x < edge - 0.5:
+                row += '!' if ch != '.' else '.'
+            else:
+                row += ch
+        out.append(row)
+    return out
+
+
+SPRITES['moon'] = [SPRITES['moon'][0]] + [moon_phase(SPRITES['moon'][0], f) for f in (0.75, 0.5, 0.3, 0.15)]
 sprite('bloodmoon', *[[r.replace('l', 's').replace('z', 'S').replace('Z', 'x')
                        for r in SPRITES['moon'][0]]], outline=False)
 def glow():
