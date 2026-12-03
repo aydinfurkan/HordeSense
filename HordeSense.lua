@@ -464,6 +464,7 @@ bar:SetScript("OnEnter", function(self)
     end
     GameTooltip:AddLine(" ")
     GameTooltip:AddLine(db.locked and "Right-click: settings" or "Drag to move. Right-click: settings", 0.5, 0.8, 1)
+    GameTooltip:AddLine("Shift + left-click: graveyard", 0.5, 0.8, 1)
     GameTooltip:Show()
 end)
 bar:SetScript("OnLeave", function() GameTooltip:Hide() end)
