@@ -1980,6 +1980,10 @@ HS:SetScript("OnEvent", function(_, event, arg1, ...)
     elseif event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_REGEN_ENABLED" then
         HS.CheckInstance()
         EnsureNameplates()
+        if HS.nameplatesPending and not db.autoNameplates and not InCombatLockdown() then
+            SetCVar("nameplateShowEnemies", "0")
+        end
+        HS.nameplatesPending = nil
         ApplyScale()
         ApplyPartyDrivers()
         if event == "PLAYER_ENTERING_WORLD" then
@@ -3034,6 +3038,13 @@ AddCheck("locked", "Lock the counter in place", function(v) db.locked = v end, 2
 AddCheck("hideEmpty", "Hide when nobody is near", function(v) db.hideEmpty = v UpdateBar() end)
 AddCheck("hideInstance", "Hide in dungeons and raids",
     function(v) db.hideInstance = v ApplyPartyDrivers() UpdateBar() end, 290)
+-- Enemy nameplates are how HordeSense sees players: off, it only sees
+-- your target, focus and mouseover (and what your group shares).
+AddCheck("autoNameplates", "Show enemy nameplates", function(v)
+    db.autoNameplates = v
+    if InCombatLockdown() then Print("nameplates change after combat") HS.nameplatesPending = true return end
+    if v then EnsureNameplates() else SetCVar("nameplateShowEnemies", "0") end
+end)
 
 -- Alerts
 Header("Alerts")
