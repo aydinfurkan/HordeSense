@@ -47,7 +47,6 @@ local DEFAULTS = {
     partyAlert = true,      -- sound when my party spots a new Horde player (off: party sightings are silent, KOS too)
     partyAlertSoundId = 6674,    -- sound for that: bell toll (0 = none)
     gyTrack = true,         -- count kills and deaths for the graveyard (Graveyard.lua)
-    gyChat = false,         -- chat line for each graveyard kill and death
     gyShare = true,         -- party members and friends can visit my graveyard
     gyScale = 1.2,          -- graveyard window size
 }
@@ -2021,7 +2020,7 @@ HS:SetScript("OnEvent", function(_, event, arg1, ...)
         -- not in DEFAULTS, so "Reset to default settings" never empties it
         if type(db.blacklist) ~= "table" then db.blacklist = {} end
         if type(db.history) ~= "table" then db.history = {} end
-        if not db.gyQuiet then db.gyChat = false db.gyQuiet = true end   -- graveyard: surprises, no chat
+        db.gyChat, db.gyQuiet, db.gyButton = nil, nil, nil   -- removed graveyard options
         if not db.simpleUI then   -- one-time switch to the simpler defaults
             db.chat = false
             db.simpleUI = true
@@ -3134,11 +3133,8 @@ Y = Y - 30
 -- Graveyard (Graveyard.lua)
 Header("Graveyard")
 AddCheck("gyTrack", "Count my kills and deaths for the graveyard", function(v) db.gyTrack = v end)
-AddCheck("gyChat", "Chat line on kills and deaths", function(v) db.gyChat = v end, 330)
-AddCheck("gyShare", "Let my party and friends visit my graveyard", function(v) db.gyShare = v end)
+AddCheck("gyShare", "Let my party and friends visit my graveyard", function(v) db.gyShare = v end, 330)
 Button("Open graveyard", 160, subtitle, 0, Y - 2, function() if HS.OpenGraveyard then HS.OpenGraveyard(true) end end)
-Button("Test (level 50)", 160, subtitle, 170, Y - 2, function() if HS.GY then HS.GY.TestToggle(50) end end)
-Button("Test chat line", 160, subtitle, 340, Y - 2, function() if HS.GY then HS.GY.TestChat() end end)
 Y = Y - 30
 
 -- Appearance

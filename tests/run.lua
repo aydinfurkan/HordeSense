@@ -139,8 +139,7 @@ print("TEST DATA OK")
 -- graveyard: kills from the honor message and from a targeted enemy dying,
 -- deaths from who was targeting me, levels = sqrt(kills)
 local GY = HS.GY
-assert(GY and HordeSenseDB.gyTrack and HordeSenseDB.gyChat == false)
-HordeSenseDB.gyChat = true
+assert(GY and HordeSenseDB.gyTrack and HordeSenseDB.gyChat == nil)
 assert(GY.Level(0) == 1 and GY.Level(3) == 1 and GY.Level(4) == 2 and GY.Level(99) == 9 and GY.Level(100) == 10)
 assert(GY.Level(9999) == 99 and GY.Level(10000) == 100 and GY.Level(50000) == 100 and #GY.UNLOCKS == 100)
 assert(GY.HonorName("Gorzak dies, honorable kill Rank: Scout (Estimated Honor Points: 12)") == "Gorzak")
@@ -322,5 +321,4 @@ _G.IsShiftKeyDown = function() return true end
 HordeSenseBar._scripts.OnClick(HordeSenseBar, "LeftButton")
 assert(GY.frame:IsShown(), "shift-click opens")
 _G.IsShiftKeyDown = function() return false end
-GY.TestChat()
 print("GRAVEYARD OK")
