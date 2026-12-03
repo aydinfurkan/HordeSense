@@ -189,6 +189,8 @@ assert(HordeSenseDB.gyDeaths == 1, "nobody on me: no death recorded")
 -- with a death recap: the killing blow decides, even over who targeted me
 HS.IsTargetingMe = function(g) return g == "gH" end
 for i = 1, 8 do advance(0.25) GY.Tick() end
+local oldPI = GetPlayerInfoByGUID
+GetPlayerInfoByGUID = function(g) if g:find("^Player%-1%-") then return "Rogue", "ROGUE", "Orc", "Orc", 2, "x" end end
 C_DeathRecap = { GetRecapEvents = function() return {
   { timestamp = 5, sourceGUID = "Player-1-AAA", sourceName = "Stabby" },
   { timestamp = 9, sourceGUID = "Player-1-BBB", sourceName = "Finisher" },
@@ -199,6 +201,27 @@ C_DeathRecap = { GetRecapEvents = function() return { { timestamp = 3, sourceGUI
 for i = 1, 8 do advance(0.25) GY.Tick() end
 GEV("PLAYER_DEAD") advance(1.1) runTimers(GetTime())
 assert(HordeSenseDB.graves.Huntz.d == 1 and not HordeSenseDB.graves.Wolf, "killed by a mob: no Horde death")
+-- killed by a mob, with my own heal (or other self events) last in the recap: not "killed by me"
+local dBefore2 = HordeSenseDB.gyDeaths
+C_DeathRecap = { GetRecapEvents = function() return {
+  { timestamp = 3, sourceGUID = "Creature-0-1", sourceName = "Wolf" },
+  { timestamp = 4, sourceGUID = UnitGUID("player"), sourceName = "Me" } } end }
+for i = 1, 8 do advance(0.25) GY.Tick() end
+GEV("PLAYER_DEAD") advance(1.1) runTimers(GetTime())
+assert(HordeSenseDB.gyDeaths == dBefore2 and not HordeSenseDB.graves.Me, "not killed by myself")
+-- an Alliance player (my own faction) in the recap is not a Horde kill either
+C_DeathRecap = { GetRecapEvents = function() return { { timestamp = 3, sourceGUID = "Player-2-CCC", sourceName = "Friendly" } } end }
+GetPlayerInfoByGUID = function() return "Mage", "MAGE", "Human", "Human", 2, "Friendly" end
+for i = 1, 8 do advance(0.25) GY.Tick() end
+GEV("PLAYER_DEAD") advance(1.1) runTimers(GetTime())
+assert(not HordeSenseDB.graves.Friendly, "own faction")
+GetPlayerInfoByGUID = oldPI
+-- a grave with my own name from the old bug is removed, with its counts
+HordeSenseDB.graves.Me = { k = 0, a = 0, d = 2 }
+HordeSenseDB.gyDeaths = HordeSenseDB.gyDeaths + 2
+local dB = HordeSenseDB.gyDeaths
+GY.Data()
+assert(not HordeSenseDB.graves.Me and HordeSenseDB.gyDeaths == dB - 2, "self grave removed")
 C_DeathRecap = nil
 HS.IsTargetingMe = oldTM
 -- the honor kill counter goes up without a message: the enemy just seen dying

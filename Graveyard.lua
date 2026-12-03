@@ -36,7 +36,30 @@ function GY.Data()
     db.gyKills = tonumber(db.gyKills) or 0
     db.gyAssists = tonumber(db.gyAssists) or 0
     db.gyDeaths = tonumber(db.gyDeaths) or 0
+    -- an old bug could put my own name in the graveyard: take it out again
+    local me = UnitName and UnitName("player")
+    local self = me and db.graves[me]
+    if self then
+        db.gyKills = math.max(0, db.gyKills - (self.k or 0))
+        db.gyAssists = math.max(0, db.gyAssists - (self.a or 0))
+        db.gyDeaths = math.max(0, db.gyDeaths - (self.d or 0))
+        db.graves[me] = nil
+    end
     return db
+end
+
+-- an enemy player: one HordeSense saw as an enemy, or of the watched faction's races
+local HORDE_RACES = { Orc = true, Scourge = true, Undead = true, Tauren = true, Troll = true, BloodElf = true,
+    Goblin = true }
+function GY.IsEnemyPlayer(guid)
+    if guid == UnitGUID("player") then return false end
+    local e = HS.seen and HS.seen[guid]
+    if e and not e.fake then return true end
+    if not GetPlayerInfoByGUID then return false end
+    local ok, _, _, _, race = pcall(GetPlayerInfoByGUID, guid)
+    if not ok or not HS.Usable(race) or type(race) ~= "string" then return false end
+    local db = DB()
+    return (HORDE_RACES[race] and "Horde" or "Alliance") == (db and db.faction or "Horde")   -- the faction watched
 end
 
 -- level from total kills: level L at L*L kills, 100 at 10,000
@@ -340,7 +363,7 @@ end
 function GY.AddDeath(name, info)
     name = HS.BLNorm and HS.BLNorm(name) or name
     local db = GY.Data()
-    if not db or not name or name == "?" then return end
+    if not db or not name or name == "?" or name == UnitName("player") then return end
     local e = Entry(name)
     e.d = (e.d or 0) + 1
     Fill(e, info or InfoFor(name))
@@ -447,16 +470,22 @@ do
         if not get then return nil, "no death recap API" end
         local ok, events = pcall(get)
         if not ok or type(events) ~= "table" or #events == 0 then return nil, "no recap events" end
+        -- the last hit from someone else (the recap also lists my own heals and the like)
+        local me, myName = UnitGUID("player"), UnitName("player")
         local last, lastT
         for i, ev in ipairs(events) do
             local t = ev.timestamp
             if not Usable(t) then t = -i end   -- unknown time: keep the list order
-            if not lastT or t > lastT then last, lastT = ev, t end
+            local g, name = ev.sourceGUID, ev.sourceName
+            local mine = (Usable(g) and Usable(me) and g == me) or (Usable(name) and name == myName)
+            if not mine and (not lastT or t > lastT) then last, lastT = ev, t end
         end
+        if not last then return nil, "no hit from anyone else" end
         local g, name = last.sourceGUID, last.sourceName
         if not Usable(g) or not Usable(name) then return nil, "recap values are hidden" end
         if type(g) ~= "string" or type(name) ~= "string" then return nil, "recap has no source" end
-        return { guid = g, name = name, player = g:find("^Player%-") ~= nil, pet = g:find("^Pet%-") ~= nil }
+        local player = g:find("^Player%-") ~= nil and GY.IsEnemyPlayer(g)
+        return { guid = g, name = name, player = player, pet = g:find("^Pet%-") ~= nil }
     end
 
     -- without a usable death recap: the one enemy player who had me targeted
