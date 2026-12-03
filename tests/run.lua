@@ -36,7 +36,16 @@ assert(HordeSenseDB.blacklist.Urk.count == 1 and HordeSenseDB.blacklist.Urk.by =
 STUB_UNITS.target = nil
 STUB_UNITS.nameplate1 = nil
 onEvent(HS, "NAME_PLATE_UNIT_REMOVED", "nameplate1")
-advance(70) runTimers(GetTime())
+-- Gorzak and Urk left: faded "Recently seen" row at the bottom, gone after recentTime
+assert(HordeSenseDB.recentTime == 60)
+advance(1) HS._scripts.OnUpdate(HS, 0.2)
+assert(HS.recentShown == 2 and HS.recentLabel:IsShown(), "recent rows " .. tostring(HS.recentShown))
+advance(30) HS._scripts.OnUpdate(HS, 0.2)
+assert(HS.recentShown == 2 and math.abs(HS.RecentAlpha(31) - 0.75 * 29 / 60) < 1e-6)
+advance(31) HS._scripts.OnUpdate(HS, 0.2)
+assert(HS.recentShown == 0 and not HS.recentLabel:IsShown(), "recent row expired")
+print("RECENT OK")
+advance(8) runTimers(GetTime())
 HS.OnAddonMessage("HordeSense", "1;Horde;1413;0.5;0.5;Urk;60:80:R", "PARTY", "Bob-Realm")
 advance(0.6) runTimers(GetTime())
 assert(HordeSenseDB.blacklist.Urk.count == 2 and HordeSenseDB.blacklist.Urk.by == "Bob")

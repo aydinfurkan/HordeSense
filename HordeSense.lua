@@ -36,6 +36,7 @@ local DEFAULTS = {
     flash = true,           -- panel flashes red when a new Horde player shows up
     pop = true,             -- number pops when the count goes up
     fadeIn = true,          -- new rows slide and fade in
+    recentTime = 60,        -- seconds a player who left stays at the bottom ("Recently seen"), fading out (0 = off)
     lowPulse = true,        -- rows pulse when that enemy is under 25% health
     share = true,           -- send my sightings to group HordeSense users
     showShared = true,      -- show sightings from group HordeSense users
@@ -776,9 +777,18 @@ end
 
 local rows = {}   -- plain rows for players seen during combat
 local clickShown = 0
--- Players who just left keep their row for a moment while it fades out.
+-- Players who just left move to a "Recently seen" section at the bottom
+-- of the list and fade out over db.recentTime seconds.
 local shownBefore, leaving, appearAt = {}, {}, {}
-local FADE_OUT = 0.5
+function HS.RecentSecs() return (db and tonumber(db.recentTime)) or 0 end
+-- recent rows start a bit see-through and fade to nothing
+function HS.RecentAlpha(age)
+    local d = HS.RecentSecs()
+    if d <= 0 then return 0 end
+    return math.max(0, 0.75 * (1 - age / d))
+end
+HS.RECENT_MAX = 10   -- at most this many recently seen rows (newest first)
+HS.RECENT_HDR = 16   -- height of the "Recently seen" heading
 
 local function Lv(p) local l = p.details and p.details.level return (Usable(l) and l > 0) and l or 999 end
 local function AliveThenHighest(a, b)
@@ -798,16 +808,21 @@ local function LayoutRoster(list)
     end
     local now = GetTime()
     wipe(present)
-    for _, p in ipairs(rest) do present[p.name] = true end
-    if db.fadeIn then
+    -- players the group targets sit in the target rows up top: still near
+    for _, p in ipairs(list) do present[p.name] = true end
+    local recentFor = HS.RecentSecs()
+    if recentFor > 0 then
         for name, op in pairs(shownBefore) do
             if not present[name] and not leaving[name] then leaving[name] = { p = op, i = shownIdx[name], t = now } end
         end
     end
     -- the fade-in belongs to the player, not the row: rows get reused
-    -- when the list re-sorts, which must not replay the animation
+    -- when the list re-sorts, which must not replay the animation (nor
+    -- does a nameplate that blinks off and on for a moment)
     for _, p in ipairs(rest) do
-        if not shownBefore[p.name] and not leaving[p.name] then appearAt[p.name] = now end
+        if not shownBefore[p.name] and not (leaving[p.name] and now - leaving[p.name].t < 0.5) then
+            appearAt[p.name] = now
+        end
     end
     for name in pairs(appearAt) do
         if not present[name] and now - appearAt[name] > 1 then appearAt[name] = nil end
@@ -819,14 +834,7 @@ local function LayoutRoster(list)
     wipe(shownIdx)
     for i, p in ipairs(rest) do shownBefore[p.name] = p shownIdx[p.name] = i end
     for name, l in pairs(leaving) do
-        if present[name] or now - l.t > FADE_OUT then
-            leaving[name] = nil
-        else
-            local q = {}
-            for k, v in pairs(l.p) do q[k] = v end
-            q.unit, q.leavingAt = nil, l.t
-            table.insert(rest, math.min(l.i, #rest + 1), q)
-        end
+        if present[name] or now - l.t > recentFor then leaving[name] = nil end
     end
 
     local function Style(r, p)
@@ -835,9 +843,15 @@ local function LayoutRoster(list)
         r.fadeOutAt = p.leavingAt or false
         r.fadeAt = (not p.leavingAt) and appearAt[p.name] or false
         local pct = p.unit and HealthPct(p.unit) or p.hp
-        StyleRow(r, 0, d.level, p.name, d.color, d.classTag, pct, true, p.dead)
+        -- recently seen: grey bar, and how long ago instead of the level
+        StyleRow(r, 0, d.level, p.name, d.color, d.classTag, pct, not p.leavingAt, p.dead)
         HS.LiveHealth(r, p.unit, pct, p.dead)
-        HS.RowEye(r, p.guid)
+        if p.leavingAt then
+            local ago = math.floor(now - p.leavingAt)
+            r.right:SetText("|cff999999" .. (ago < 60 and (ago .. "s") or (math.floor(ago / 60) .. "m")) .. "|r")
+            r.sLevel = false   -- so StyleRow puts the level back when the row is reused
+        end
+        HS.RowEye(r, (not p.leavingAt) and p.guid or nil)
         if r.src and r.srcShown ~= (p.src or false) then
             r.srcShown = p.src or false
             r.src:SetShown(p.src and true or false)
@@ -913,6 +927,34 @@ local function LayoutRoster(list)
         end
     end
 
+    -- recently seen, newest first, at the very bottom under a heading;
+    -- not anyone who is shown above again (e.g. as a group sighting)
+    local firstRecent = #extra + 1
+    local recent = HS.recentScratch or {}
+    HS.recentScratch = recent
+    wipe(recent)
+    wipe(used)
+    for _, p in ipairs(extra) do used[p.name] = true end
+    for name, l in pairs(leaving) do
+        if not used[name] then recent[#recent + 1] = l end
+    end
+    table.sort(recent, function(a, b) return a.t > b.t end)
+    for i = 1, math.min(#recent, HS.RECENT_MAX) do
+        local q = {}
+        for k, v in pairs(recent[i].p) do q[k] = v end
+        q.unit, q.leavingAt, q.src = nil, recent[i].t, nil
+        extra[#extra + 1] = q
+    end
+    local hdr = (#extra >= firstRecent) and HS.RECENT_HDR or 0
+    HS.recentShown = #extra - firstRecent + 1
+    if not HS.recentLabel then
+        HS.recentLabel = detail:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+        HS.recentLabel:SetText("RECENTLY SEEN")
+    end
+    HS.recentLabel:ClearAllPoints()
+    HS.recentLabel:SetPoint("BOTTOMLEFT", detail, "TOPLEFT", 4, -(clickShown + firstRecent - 1) * 20 - hdr + 2)
+    HS.recentLabel:SetShown(hdr > 0)
+
     -- plain rows go below the clickable ones
     for n, p in ipairs(extra) do
         local r = rows[n]
@@ -924,7 +966,7 @@ local function LayoutRoster(list)
             rows[n] = r
         end
         Style(r, p)
-        local y = -(clickShown + n - 1) * 20
+        local y = -(clickShown + n - 1) * 20 - (n >= firstRecent and hdr or 0)
         if r.y ~= y then
             r.y = y
             r:ClearAllPoints()
@@ -933,7 +975,7 @@ local function LayoutRoster(list)
         r:Show()
     end
     for i = #extra + 1, #rows do rows[i]:Hide() end
-    return ROW_W, math.max(1, (clickShown + #extra) * 20 - 2), #extra
+    return ROW_W, math.max(1, (clickShown + #extra) * 20 - 2 + hdr), #extra
 end
 
 local function HideClickRows()
@@ -971,6 +1013,8 @@ end
 local shownIcon, iconGrey = false, nil
 local detailW, detailH, detailBelow, backW, backH, barWidth
 local function UpdateBar()
+    -- paused, or a box with no list: nothing to fade out
+    if not HS.On() or db.boxType == 1 then wipe(leaving) wipe(shownBefore) end
     if not HS.On() then bar:Hide() HideClickRows() return end
     local list = NearbyList()
     local total, far = #list, RemoteNames()
@@ -1019,13 +1063,13 @@ local function UpdateBar()
 
     for i = 1, #items do items[i]:Hide() end
     -- (the old "count and levels" chips are no longer used)
-    if kind ~= 3 or (total == 0 and far == 0 and not next(leaving)) then
+    if kind ~= 3 or (total == 0 and far == 0 and not next(leaving) and not next(shownBefore)) then
         for i = 1, #rows do rows[i]:Hide() end
         HideClickRows()
     end
     if kind == 3 then barW = math.max(barW, ROW_W + 12) end
     local listH = 0
-    if kind > 1 and (total > 0 or far > 0 or next(leaving)) then
+    if kind > 1 and (total > 0 or far > 0 or next(leaving) or next(shownBefore)) then
         local w, h, count
         if kind == 2 then w, h = LayoutLevels(list) else w, h, count = LayoutRoster(list) end
         w = math.max(w, barW)
@@ -1118,10 +1162,10 @@ HS:SetScript("OnUpdate", function(_, elapsed)
         if r:IsShown() then
             if not r.protected then
                 -- fade in over half a second while sliding in from the
-                -- left; fade out over FADE_OUT when the player leaves
+                -- left; recently seen rows fade out over db.recentTime
                 local a, slide = 1, 0
-                if on and r.fadeOutAt then
-                    a = math.max(0, 1 - (now - r.fadeOutAt) / FADE_OUT)
+                if r.fadeOutAt then
+                    a = HS.RecentAlpha(now - r.fadeOutAt)
                 elseif on and r.fadeAt and now - r.fadeAt < 0.5 then
                     local k = (now - r.fadeAt) / 0.5
                     a, slide = k, 25 * (1 - k)
@@ -1179,7 +1223,7 @@ HS:SetScript("OnUpdate", function(_, elapsed)
     acc = 0
     -- Nobody near, nothing shared and nothing fading out: once the bar
     -- shows that, there is nothing to redraw until something changes.
-    if db and not next(seen) and not next(remote) and not next(leaving)
+    if db and not next(seen) and not next(remote) and not next(leaving) and not next(shownBefore)
         and HS.eyeShown == ((db.targetEye and HS.targetedCount) or 0) then
         local on = HS.On() and (db.hideEmpty and 2 or 1) or 0
         if idleDrawn and idleParty == partyRowsShown and idleOn == on and idleFaction == db.faction then
@@ -3021,12 +3065,19 @@ Dropdown("Counter icon", ICON_CHOICES,
 Dropdown("Background", BG_CHOICES,
     function() return db and (db.background or "dark") end,
     function(v) if db then db.background = v; ApplyBackground(); UpdateBar() end end)
+-- players who left fade out at the bottom of the list for this long
+Dropdown("Recently seen", {
+        { 0, "Off" }, { 15, "15 seconds" }, { 30, "30 seconds" }, { 60, "1 minute" },
+        { 120, "2 minutes" }, { 300, "5 minutes" },
+    },
+    function() return db and (db.recentTime or 60) end,
+    function(v) if db then db.recentTime = v; UpdateBar() end end)
 
 -- Animations: two columns
 Header("Animations")
 AddCheck("flash", "Flash on a new player", function(v) db.flash = v end)
 AddCheck("pop", "Pop the number when it goes up", function(v) db.pop = v end, 290)
-AddCheck("fadeIn", "Slide rows in and out", function(v) db.fadeIn = v end)
+AddCheck("fadeIn", "Slide new rows in", function(v) db.fadeIn = v end)
 AddCheck("lowPulse", "Pulse rows under 25% health", function(v) db.lowPulse = v end, 290)
 AddCheck("shake", "Shake at 10+ levels above me", function(v) db.shake = v end)
 AddCheck("breathe", "Breathing background", function(v) db.breathe = v end, 290)
