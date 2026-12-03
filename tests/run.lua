@@ -156,8 +156,13 @@ assert(#d.enemies == 3 and d.enemies[1].name == "Gorzak" and d.enemies[1].damage
 DR_EVENTS(dr, "PLAYER_DEAD")
 assert(dr:IsShown() and HordeSenseDB.lastDeath.killer == "Gorzak")
 POPUPS = {}
+HordeSenseDB.blacklist.Gorzak = nil
 DR_ROWS[1].btn._scripts.OnClick(DR_ROWS[1].btn)
-assert(POPUPS[1].which == "HORDESENSE_BL_NOTE" and POPUPS[1].data == "Gorzak" and HS.blHint:find("killed me in The Barrens"))
+-- the note box is inside the panel: no game popup while dead (it would block Release Spirit)
+assert(#POPUPS == 0 and HS.drEdit:IsShown() and HS.drBox:GetText():find("killed me in The Barrens"))
+HS.drBox:SetText("ganked me")
+HS.drBox._scripts.OnEnterPressed(HS.drBox)
+assert(HordeSenseDB.blacklist.Gorzak.note == "ganked me" and not HS.drEdit:IsShown())
 assert(not DR_ROWS[3].btn:IsShown(), "no button for a pet")
 -- ghost: stays; alive: hides
 UnitIsDeadOrGhost = function() return true end

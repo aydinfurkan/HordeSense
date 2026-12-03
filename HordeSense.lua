@@ -3825,7 +3825,7 @@ function HS.InitDeathRecap()
         r.btn.row = r
         r.btn:SetScript("OnClick", function(self)
             local row = self.row
-            if row.name then HS.BLAskNote(row.name, row.hint) end
+            if row.name and HS.DRAskNote then HS.DRAskNote(row.name, row.hint) end
         end)
         r.dmg = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         r.dmg:SetPoint("RIGHT", r.btn, "LEFT", -6, 0)
@@ -3895,9 +3895,58 @@ function HS.InitDeathRecap()
         local more = #d.enemies - n
         foot:SetText(("Damage from enemy players in the last minute: %s%s"):format(
             Num(d.total), more > 0 and ("  (+%d more)"):format(more) or ""))
-        f:SetHeight(50 + n * 24 + 22)
+        HS.drRows = n
+        f:SetHeight(50 + n * 24 + 22 + (HS.drEdit and HS.drEdit:IsShown() and 30 or 0))
     end
     function HS.DRRefresh() if f:IsShown() then Fill() end end
+
+    -- The note box lives inside the panel. A game popup (StaticPopup) here
+    -- would share frames with the "Release Spirit" popup, and the game then
+    -- blocks Release Spirit and blames HordeSense.
+    local ed = CreateFrame("Frame", nil, f)
+    HS.drEdit = ed
+    ed:SetHeight(26)
+    ed:SetPoint("BOTTOMLEFT", 10, 26)
+    ed:SetPoint("BOTTOMRIGHT", -10, 26)
+    ed:Hide()
+    local edLabel = ed:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    edLabel:SetPoint("LEFT", 0, 0)
+    local box = CreateFrame("EditBox", nil, ed, "InputBoxTemplate")
+    HS.drBox = box
+    box:SetAutoFocus(false)
+    box:SetMaxLetters(100)
+    box:SetHeight(20)
+    box:SetPoint("LEFT", edLabel, "RIGHT", 8, 0)
+    box:SetPoint("RIGHT", ed, "RIGHT", -60, 0)
+    local save = CreateFrame("Button", nil, ed, "UIPanelButtonTemplate")
+    save:SetSize(54, 20)
+    save:SetPoint("RIGHT", 0, 0)
+    save:SetText(SAVE or "Save")
+    local editing
+    local function CloseEdit()
+        editing = nil
+        box:ClearFocus()
+        ed:Hide()
+        Fill()
+    end
+    local function SaveEdit()
+        if editing then HS.BLAdd(editing, box:GetText() or "") end
+        CloseEdit()
+    end
+    save:SetScript("OnClick", SaveEdit)
+    box:SetScript("OnEnterPressed", SaveEdit)
+    box:SetScript("OnEscapePressed", CloseEdit)
+    function HS.DRAskNote(name, hint)
+        editing = name
+        local e = db.blacklist[name]
+        edLabel:SetText(("Note for |cffff4040%s|r:"):format(name))
+        box:SetText(e and e.note or hint or "")
+        ed:Show()
+        Fill()
+        box:SetFocus()
+        box:HighlightText()
+    end
+    f:HookScript("OnHide", function() editing = nil ed:Hide() end)
 
     function HS.ShowDeathRecap(d)
         if not d then return end
