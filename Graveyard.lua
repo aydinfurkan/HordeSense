@@ -282,6 +282,7 @@ local function Fill(e, info)
     if Usable(info.level) and info.level and info.level > 0 then e.lv = info.level end
     e.class = info.class or e.class
     e.classTag = info.classTag or e.classTag
+    if Usable(info.guild) and type(info.guild) == "string" and info.guild ~= "" then e.guild = info.guild end
 end
 
 -- level and class of a player: HordeSense's sightings, else the history
@@ -677,7 +678,8 @@ function GY.TestToggle(level)
                 kills, assists, deaths = kills + k, assists + a, deaths + d
                 graves[name] = { k = k, a = a, d = d, lv = 50 + rnd(11), classTag = tag,
                     class = (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[tag]) or tag,
-                    first = time() - 86400 * rnd(30), last = time() - 3600 * rnd(48), zone = "The Barrens" }
+                    first = time() - 86400 * rnd(30), last = time() - 3600 * rnd(48), zone = "The Barrens",
+                    guild = ({ "Blood Legion", "Tusk and Fang", "Dread Horde", "Orgrimmar Guard" })[rnd(6)] }
             end
         end
         local nem = next(graves)
@@ -767,6 +769,7 @@ local function Tooltip(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     local c = ClassColor(e)
     GameTooltip:AddLine(self.who, c.r, c.g, c.b)
+    if e.guild then GameTooltip:AddLine("<" .. e.guild .. ">", 0.75, 0.75, 0.75) end
     local bits = {}
     if e.lv then bits[#bits + 1] = "Level " .. e.lv end
     if e.class then bits[#bits + 1] = e.class end
@@ -1109,6 +1112,7 @@ local function PageRows()
                 fs:SetPoint("LEFT", r, "LEFT", X[c], 0)
             end
             fs:SetWordWrap(false)
+            if c == 2 then fs:SetWidth(180) fs:SetJustifyH("LEFT") end
             r.cols[c] = fs
         end
         r:SetScript("OnEnter", Tooltip)
@@ -1159,7 +1163,8 @@ function GY.FillPage()
             r.icon:SetSize(s4.w * PX, s4.h * PX)
             SetFrame(r.icon, tier, 1)
             r.cols[1]:SetText("|cff888899" .. (p.offset + i) .. "|r")
-            r.cols[2]:SetText(Hex(c.r, c.g, c.b) .. it.name .. "|r")
+            r.cols[2]:SetText(Hex(c.r, c.g, c.b) .. it.name .. "|r"
+                .. (e.guild and (" |cff999999<" .. e.guild .. ">|r") or ""))
             r.cols[3]:SetText("|cffaaaaaa" .. ((e.lv and (e.lv .. " ") or "") .. (e.class or "")) .. "|r")
             if killsTab then
                 r.cols[4]:SetText("|cff55ff55" .. GY.Kills(e) .. "|r")

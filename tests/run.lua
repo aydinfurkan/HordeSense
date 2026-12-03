@@ -170,6 +170,8 @@ advance(1) GY.Tick()
 assert(not (HordeSenseDB.graves.Mokra and GY.Kills(HordeSenseDB.graves.Mokra) > 0), "not before 3 s")
 advance(2.5) GY.Tick()
 assert(HordeSenseDB.graves.Mokra.a == 1 and HordeSenseDB.graves.Mokra.lv == 57, "seen kill")
+GY.AddKill("Gildy", { level = 60, guild = "Blood Legion" }, "test")
+assert(HordeSenseDB.graves.Gildy and HordeSenseDB.graves.Gildy.guild == "Blood Legion", "guild kept")
 -- feign death: up again within 3 s does not count
 STUB_UNITS.target = { player = true, faction = "Horde", guid = "gH", name = "Huntz" }
 HS._scripts.OnEvent(HS, "PLAYER_TARGET_CHANGED")
