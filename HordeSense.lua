@@ -3138,6 +3138,7 @@ AddCheck("gyChat", "Chat line on kills and deaths", function(v) db.gyChat = v en
 AddCheck("gyShare", "Let my party and friends visit my graveyard", function(v) db.gyShare = v end)
 Button("Open graveyard", 160, subtitle, 0, Y - 2, function() if HS.OpenGraveyard then HS.OpenGraveyard(true) end end)
 Button("Test (level 50)", 160, subtitle, 170, Y - 2, function() if HS.GY then HS.GY.TestToggle(50) end end)
+Button("Test chat line", 160, subtitle, 340, Y - 2, function() if HS.GY then HS.GY.TestChat() end end)
 Y = Y - 30
 
 -- Appearance

@@ -322,4 +322,5 @@ _G.IsShiftKeyDown = function() return true end
 HordeSenseBar._scripts.OnClick(HordeSenseBar, "LeftButton")
 assert(GY.frame:IsShown(), "shift-click opens")
 _G.IsShiftKeyDown = function() return false end
+GY.TestChat()
 print("GRAVEYARD OK")

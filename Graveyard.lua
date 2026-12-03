@@ -257,6 +257,12 @@ function GY.Kills(e) return (e.k or 0) + (e.a or 0) end
 local function Counts(e)
     return ("|cff55ff55%d|r/|cffff5555%d|r"):format(GY.Kills(e), e.d or 0)
 end
+-- what the chat lines look like (prints even with the option off)
+function GY.TestChat()
+    HS.Print(("+1 grave for Gorzak (%s)"):format(Counts({ k = 5, a = 0, d = 2 })))
+    HS.Print(("assist on Mokra (%s)"):format(Counts({ k = 1, a = 2, d = 0 })))
+    HS.Print(("killed by Huntz (%s)"):format(Counts({ k = 3, a = 0, d = 4 })))
+end
 GY.Counts = Counts
 function GY.Total(kills, assists) return (kills or 0) + (assists or 0) end
 
