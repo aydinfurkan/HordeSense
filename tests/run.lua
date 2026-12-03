@@ -146,9 +146,17 @@ assert(GY.HonorName("Gorzak dies, honorable kill Rank: Scout (Estimated Honor Po
 COMBATLOG_HONORGAIN = "%s dies, honorable kill Rank: %s (Estimated Honor Points: %d)"
 local GEV = function(e, ...) GY.events._scripts.OnEvent(GY.events, e, ...) end
 GEV("CHAT_MSG_COMBAT_HONOR_GAIN", "Gorzak-Realm dies, honorable kill Rank: Scout (Estimated Honor Points: 12)")
-assert(HordeSenseDB.graves.Gorzak.k == 1 and HordeSenseDB.gyKills == 1)
+assert(HordeSenseDB.graves.Gorzak.a == 1 and HordeSenseDB.gyAssists == 1 and HordeSenseDB.gyKills == 0, "honor = assist")
 GEV("CHAT_MSG_COMBAT_HONOR_GAIN", "Gorzak dies, honorable kill Rank: Scout (Estimated Honor Points: 12)")
-assert(HordeSenseDB.graves.Gorzak.k == 1, "same kill twice within a minute counts once")
+assert(HordeSenseDB.graves.Gorzak.a == 1, "same kill twice within a minute counts once")
+-- the killing blow arrives after the honor message: the assist becomes a kill
+GEV("PARTY_KILL", "me", "Player-1-GZ")
+GetPlayerInfoByGUID = function(g) if g == "Player-1-GZ" then return "Rogue", "ROGUE", "Orc", "Orc", 2, "Gorzak", "" end end
+GEV("PARTY_KILL", "me", "Player-1-GZ")
+assert(HordeSenseDB.graves.Gorzak.k == 1 and HordeSenseDB.graves.Gorzak.a == 0 and HordeSenseDB.gyKills == 1 and HordeSenseDB.gyAssists == 0, "assist -> kill")
+GEV("PARTY_KILL", "me", "Player-1-GZ")
+assert(HordeSenseDB.graves.Gorzak.k == 1, "one kill")
+GetPlayerInfoByGUID = nil
 -- a targeted enemy dies in front of me
 advance(70)
 STUB_UNITS.target = { player = true, faction = "Horde", guid = "gK", name = "Mokra", level = 57 }
@@ -159,9 +167,9 @@ GY.Tick() advance(0.25) GY.Tick()
 dead = true
 advance(0.25) GY.Tick()
 advance(1) GY.Tick()
-assert(not (HordeSenseDB.graves.Mokra and HordeSenseDB.graves.Mokra.k > 0), "not before 3 s")
+assert(not (HordeSenseDB.graves.Mokra and GY.Kills(HordeSenseDB.graves.Mokra) > 0), "not before 3 s")
 advance(2.5) GY.Tick()
-assert(HordeSenseDB.graves.Mokra.k == 1 and HordeSenseDB.graves.Mokra.lv == 57, "seen kill")
+assert(HordeSenseDB.graves.Mokra.a == 1 and HordeSenseDB.graves.Mokra.lv == 57, "seen kill")
 -- feign death: up again within 3 s does not count
 STUB_UNITS.target = { player = true, faction = "Horde", guid = "gH", name = "Huntz" }
 HS._scripts.OnEvent(HS, "PLAYER_TARGET_CHANGED")
@@ -200,7 +208,7 @@ HS._scripts.OnEvent(HS, "NAME_PLATE_UNIT_ADDED", "nameplate3")
 UnitIsDeadOrGhost = function(u) return u == "nameplate3" and dead end
 dead = false GY.Tick() advance(0.25) dead = true GY.Tick()
 GEV("PLAYER_PVP_KILLS_CHANGED") advance(0.6) runTimers(GetTime())
-assert(HordeSenseDB.graves.Nearby and HordeSenseDB.graves.Nearby.k == 1, "hk credit")
+assert(HordeSenseDB.graves.Nearby and HordeSenseDB.graves.Nearby.a == 1, "hk credit = assist")
 UnitIsDeadOrGhost = function() return false end
 STUB_UNITS.nameplate3 = nil
 HS._scripts.OnEvent(HS, "NAME_PLATE_UNIT_REMOVED", "nameplate3")
@@ -222,9 +230,9 @@ assert(HordeSenseDB.gyDeaths == dBefore, "ambiguous: no guess")
 HS.IsTargetingMe = oldTM
 slash("gy debug") slash("gy debug")
 -- level up at 4 kills
-HordeSenseDB.gyKills = 3
-GY.AddKill("Levelguy")
-assert(HordeSenseDB.gyKills == 4 and GY.toast and GY.toast:IsShown())
+HordeSenseDB.gyKills, HordeSenseDB.gyAssists = 2, 1
+GY.AddKill("Levelguy", nil, "killing blow")
+assert(HordeSenseDB.gyKills == 3 and GY.toast and GY.toast:IsShown())
 -- tracking off
 HordeSenseDB.gyTrack = false
 GEV("CHAT_MSG_COMBAT_HONOR_GAIN", "Offguy dies, honorable kill Rank: Scout (Estimated Honor Points: 12)")
@@ -240,7 +248,42 @@ for _, lv in ipairs({ "1", "25", "58", "99", "100" }) do
 end
 slash("test graveyard")
 assert(not GY.test)
-GY.ui.sortBtn._scripts.OnClick(GY.ui.sortBtn)
 GY.frame._scripts.OnUpdate(GY.frame, 0.05)
 slash("gy") assert(not GY.frame:IsShown())
+-- pages, field with a crowd, resize
+slash("test graveyard 80")
+assert(#GY.UNLOCKS == 100)
+for t = 1, 3 do GY.ui.tabs[t]._scripts.OnClick(GY.ui.tabs[t]) GY.frame._scripts.OnUpdate(GY.frame, 0.05) end
+GY.ui.page._scripts.OnMouseWheel(GY.ui.page, -1)
+GY.ui.tabs[1]._scripts.OnClick(GY.ui.tabs[1])
+slash("test graveyard")
+-- visiting: Bob asks me, I answer in parts; I ask Bob and get his graveyard
+SENT = {}
+local sentTo = {}
+C_ChatInfo.SendAddonMessage = function(p, m, ch, to) SENT[#SENT+1] = m sentTo[#sentTo+1] = ch .. ":" .. tostring(to) end
+HS.OnAddonMessage("HordeSense", "1;Horde;gyq", "WHISPER", "Bob")
+advance(10) runTimers(GetTime())
+assert(#SENT >= 1 and sentTo[1] == "WHISPER:Bob" and SENT[1]:find("^1;Horde;gy;"), SENT[1])
+local answer = SENT
+-- unasked answers are ignored
+HS.OnAddonMessage("HordeSense", answer[1], "WHISPER", "Eve")
+assert(not GY.visit)
+SENT = {}
+slash("gy visit Bob")
+assert(SENT[1] == "1;Horde;gyq")
+for i = #answer, 1, -1 do HS.OnAddonMessage("HordeSense", answer[i], "WHISPER", "Bob") end
+assert(GY.visit and GY.visit.who == "Bob" and GY.visit.graves.Gorzak and GY.visit.graves.Gorzak.k == 1, "visit")
+GY.frame._scripts.OnUpdate(GY.frame, 0.05)
+GY.ui.back._scripts.OnClick(GY.ui.back)
+assert(not GY.visit)
+HordeSenseDB.gyShare = false
+SENT = {}
+HS.OnAddonMessage("HordeSense", "1;Horde;gyq", "WHISPER", "Bob")
+assert(SENT[1]:find(";off$"))
+HordeSenseDB.gyShare = true
+GY.ui.visitBtn._scripts.OnClick(GY.ui.visitBtn)
+-- the counter button
+GY.MakeButton()
+assert(GY.button and GY.button:IsShown())
+GY.button._scripts.OnClick(GY.button)
 print("GRAVEYARD OK")

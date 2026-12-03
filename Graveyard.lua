@@ -19,7 +19,7 @@ local ART = HS.GY_ART
 local TEX = "Interface\\AddOns\\HordeSense\\Graveyard"
 local PX = 2                    -- screen units per art pixel
 local SW, SH = 320, 200         -- the scene, in art pixels
-local HEAD = 72                 -- header height
+local HEAD = 86                 -- header height
 local EDGE = 6
 local FONT = "Fonts\\FRIZQT__.TTF"
 local MAX_LEVEL = 100
@@ -34,6 +34,7 @@ function GY.Data()
     if not db then return nil end
     if type(db.graves) ~= "table" then db.graves = {} end
     db.gyKills = tonumber(db.gyKills) or 0
+    db.gyAssists = tonumber(db.gyAssists) or 0
     db.gyDeaths = tonumber(db.gyDeaths) or 0
     return db
 end
@@ -209,7 +210,7 @@ local function Hex(r, g, b) return ("|cff%02x%02x%02x"):format(r * 255, g * 255,
 ----------------------------------------------------------------------
 -- Records
 ----------------------------------------------------------------------
-local recent = {}   -- name -> time of the last kill counted (no double counts)
+local recent = {}   -- name -> { t, blow }: the last kill counted (no double counts)
 
 local function Fill(e, info)
     if not info then return end
@@ -251,25 +252,51 @@ local function Say(msg)
     if db and db.gyChat then HS.Print(msg) end
 end
 
+-- kills you took part in: killing blows + assists
+function GY.Kills(e) return (e.k or 0) + (e.a or 0) end
 local function Counts(e)
-    return ("|cff55ff55%d|r/|cffff5555%d|r"):format(e.k or 0, e.d or 0)
+    return ("|cff55ff55%d|r/|cffff5555%d|r"):format(GY.Kills(e), e.d or 0)
 end
+GY.Counts = Counts
+function GY.Total(kills, assists) return (kills or 0) + (assists or 0) end
 
+-- how: "killing blow" (yours or your pet's) counts as a kill; "honor",
+-- "hk" and "seen" (you were in on it, the blow unknown) as an assist. A
+-- killing blow right after an assist for the same player turns it into a kill.
 function GY.AddKill(name, info, how)
     name = HS.BLNorm and HS.BLNorm(name) or name
     local db = GY.Data()
     if not db or not name or name == "?" then return end
     local now = GetTime()
-    if recent[name] and now - recent[name] < 60 then return end
-    recent[name] = now
-    local e = Entry(name)
-    e.k = (e.k or 0) + 1
+    local blow = how == "killing blow"
+    local r = recent[name]
+    local e
+    if r and now - r.t < 60 then
+        if not blow or r.blow then return end
+        -- the assist was this killing blow
+        e = Entry(name)
+        r.blow = true
+        if (e.a or 0) > 0 then e.a = e.a - 1 db.gyAssists = math.max(0, db.gyAssists - 1) end
+        e.k = (e.k or 0) + 1
+        db.gyKills = db.gyKills + 1
+        if GY.Debug then GY.Debug("assist on " .. name .. " was your killing blow") end
+        GY.Refresh()
+        return
+    end
+    recent[name] = { t = now, blow = blow }
+    e = Entry(name)
+    local before = GY.Level(GY.Total(db.gyKills, db.gyAssists))
+    if blow then
+        e.k = (e.k or 0) + 1
+        db.gyKills = db.gyKills + 1
+    else
+        e.a = (e.a or 0) + 1
+        db.gyAssists = db.gyAssists + 1
+    end
     Fill(e, info or InfoFor(name))
-    local before = GY.Level(db.gyKills)
-    db.gyKills = db.gyKills + 1
-    local after = GY.Level(db.gyKills)
-    Say(("+1 grave for %s (%s)"):format(name, Counts(e)))
-    if GY.Debug then GY.Debug("kill counted from " .. tostring(how or "?")) end
+    local after = GY.Level(GY.Total(db.gyKills, db.gyAssists))
+    Say(("%s %s (%s)"):format(blow and "+1 grave for" or "assist on", name, Counts(e)))
+    if GY.Debug then GY.Debug(("counted as %s, from %s"):format(blow and "kill" or "assist", tostring(how or "?"))) end
     if after > before then GY.LevelUp(after) end
     GY.Refresh()
 end
@@ -282,7 +309,7 @@ function GY.AddDeath(name, info)
     e.d = (e.d or 0) + 1
     Fill(e, info or InfoFor(name))
     db.gyDeaths = db.gyDeaths + 1
-    Say(("killed by %s? (%s)"):format(name, Counts(e)))
+    Say(("killed by %s (%s)"):format(name, Counts(e)))
     GY.Refresh()
 end
 
@@ -555,83 +582,136 @@ end
 ----------------------------------------------------------------------
 -- Test data: /hs test graveyard [level]
 ----------------------------------------------------------------------
-local TEST_NAMES = { "Gorzak", "Zul", "Thrall", "Urkbash", "Mogra", "Kragg", "Tazzik", "Vexa", "Grubnak",
-    "Shadowfang", "Lokar", "Drezz", "Nashka", "Brog", "Ziggi", "Torvak", "Hrask", "Mirra", "Gulzuk",
-    "Ashka", "Rokhan", "Vol", "Taurok", "Sizzle", "Kezza", "Dronk", "Zalaz", "Morgul", "Jinzo", "Ugra",
-    "Bloodhoof", "Grimtusk", "Narga", "Feyra", "Khazi", "Orvak", "Sulla", "Trazz", "Wekk", "Yazzo" }
 local TEST_CLASSES = { "WARRIOR", "ROGUE", "HUNTER", "SHAMAN", "MAGE", "WARLOCK", "PRIEST", "DRUID" }
+local SYL1 = { "Gor", "Zul", "Urk", "Mog", "Krag", "Taz", "Vex", "Grub", "Lok", "Drez", "Nash", "Brog", "Zig",
+    "Tor", "Hras", "Mir", "Gul", "Ash", "Rok", "Tau", "Siz", "Kez", "Dron", "Zal", "Mor", "Jin", "Ug", "Nar" }
+local SYL2 = { "zak", "bash", "ra", "gg", "zik", "a", "nak", "ar", "ka", "o", "vak", "ul", "rok", "gi", "mul",
+    "esh", "dor", "ix", "ga", "tha", "rim", "uz" }
 function GY.TestToggle(level)
     if GY.test and not level then
         GY.test = nil
         HS.Print("graveyard test data off")
     else
         level = math.max(1, math.min(MAX_LEVEL, tonumber(level) or 50))
-        local graves, kills = {}, level * level
-        local n = math.min(#TEST_NAMES, 4 + level)
+        local total = level * level
+        -- about one player for every 8 kills: a few graves early, a crowd later
+        local n = math.max(3, math.min(1200, math.floor(total / 8)))
         local r = 7
-        local function rnd(m) r = (r * 1103515245 + 12345) % 2147483648 return r % m end
-        for i = 1, n do
-            local tag = TEST_CLASSES[rnd(#TEST_CLASSES) + 1]
-            local k = rnd(math.max(2, math.floor(kills / n * 2))) + (i <= 3 and 20 or 0)
-            graves[TEST_NAMES[i]] = { k = k, d = rnd(12), lv = 50 + rnd(11), classTag = tag,
-                class = (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[tag]) or tag,
-                first = time() - 86400 * rnd(30), last = time() - 3600 * rnd(48), zone = "The Barrens" }
+        local function rnd(m) r = (r * 1103515245 + 12345) % 2147483648 return math.floor(r / 65536) % m end
+        local graves, kills, assists, deaths = {}, 0, 0, 0
+        local i, tries = 0, 0
+        while i < n and tries < 20000 do
+            tries = tries + 1
+            local name = SYL1[rnd(#SYL1) + 1] .. SYL2[rnd(#SYL2) + 1]
+            if i > 300 then name = name .. SYL2[rnd(#SYL2) + 1] end
+            if not graves[name] then
+                i = i + 1
+                local tag = TEST_CLASSES[rnd(#TEST_CLASSES) + 1]
+                local k = rnd(4) + (i <= 6 and 12 + rnd(30) or 0) + (i <= 30 and rnd(6) or 0)
+                local a = rnd(3)
+                local d = rnd(3) + (i <= 6 and rnd(8) or 0)
+                kills, assists, deaths = kills + k, assists + a, deaths + d
+                graves[name] = { k = k, a = a, d = d, lv = 50 + rnd(11), classTag = tag,
+                    class = (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[tag]) or tag,
+                    first = time() - 86400 * rnd(30), last = time() - 3600 * rnd(48), zone = "The Barrens" }
+            end
         end
-        graves.Gorzak.k, graves.Gorzak.d = 2, 9   -- a nemesis
-        GY.test = { graves = graves, kills = kills, deaths = 40 }
-        HS.Print(("graveyard test data on: level %d (/hs test graveyard to turn off)"):format(level))
+        local nem = next(graves)
+        graves[nem].k, graves[nem].a, graves[nem].d = 1, 1, 14   -- a nemesis
+        -- totals that put the graveyard at the asked level
+        local scale = total / math.max(1, kills + assists)
+        GY.test = { graves = graves, kills = math.floor(kills * scale + 0.5), deaths = deaths, test = true }
+        GY.test.assists = total - GY.test.kills
+        HS.Print(("graveyard test data on: level %d, %d graves (/hs test graveyard to turn off)"):format(level, n))
     end
+    GY.visit = nil
     GY.Open(true)
     GY.Refresh()
 end
 
+-- what the window shows: a visited graveyard, the test data, or mine
 local function Current()
-    if GY.test then return GY.test.graves, GY.test.kills, GY.test.deaths end
+    local v = GY.visit or GY.test
+    if v then return v.graves, v.kills or 0, v.assists or 0, v.deaths or 0 end
     local db = GY.Data()
-    if not db then return {}, 0, 0 end
-    return db.graves, db.gyKills, db.gyDeaths
+    if not db then return {}, 0, 0, 0 end
+    return db.graves, db.gyKills, db.gyAssists, db.gyDeaths
 end
+GY.Current = Current
 
 ----------------------------------------------------------------------
 -- The window (built the first time it opens)
 ----------------------------------------------------------------------
-local win, scene, back, front, scroll, content, ui
+local win, scene, back, front, ui
 local placed = {}     -- level -> texture (or list for effects)
 local animated = {}   -- textures with frames or movement
-local graveBtns = {}
-local SORTS = { "Most fought", "Most kills", "Nemesis", "Newest", "A to Z" }
-
-local function Sorter(mode)
-    local function fights(e) return (e.k or 0) + (e.d or 0) end
-    if mode == 2 then return function(a, b)
-        if (a.e.k or 0) ~= (b.e.k or 0) then return (a.e.k or 0) > (b.e.k or 0) end return a.name < b.name end
-    elseif mode == 3 then return function(a, b)
-        local da, db_ = (a.e.d or 0) - (a.e.k or 0), (b.e.d or 0) - (b.e.k or 0)
-        if da ~= db_ then return da > db_ end return a.name < b.name end
-    elseif mode == 4 then return function(a, b)
-        if (a.e.last or 0) ~= (b.e.last or 0) then return (a.e.last or 0) > (b.e.last or 0) end return a.name < b.name end
-    elseif mode == 5 then return function(a, b) return a.name < b.name end
-    end
-    return function(a, b)
-        if fights(a.e) ~= fights(b.e) then return fights(a.e) > fights(b.e) end return a.name < b.name end
-end
+local pools = { big = {}, med = {}, small = {}, dot = {} }
+local fieldLayers = {}
 
 -- the grave's look: by how often you fought
 function GY.Tier(e)
-    local f = (e.k or 0) + (e.d or 0)
+    local f = GY.Kills(e) + (e.d or 0)
     if f >= 30 then return "g_crypt" elseif f >= 15 then return "g_obelisk"
     elseif f >= 6 then return "g_head" elseif f >= 3 then return "g_small" end
     return "g_cross"
 end
+local function MiniTier(e)
+    local f = GY.Kills(e) + (e.d or 0)
+    if f >= 6 then return "m_head" elseif f >= 3 then return "m_stone" end
+    return "m_cross"
+end
+local function ClassColor(e)
+    local c = e.classTag and RAID_CLASS_COLORS and RAID_CLASS_COLORS[e.classTag]
+    return c or { r = 1, g = 0.31, b = 0.25 }
+end
+local function Importance(a, b)
+    local fa, fb = GY.Kills(a.e) + (a.e.d or 0), GY.Kills(b.e) + (b.e.d or 0)
+    if fa ~= fb then return fa > fb end
+    if (a.e.last or 0) ~= (b.e.last or 0) then return (a.e.last or 0) > (b.e.last or 0) end
+    return a.name < b.name
+end
 
-local CELL_W, CELL_H, COLS = 86, 88, 6
-local GRAVE_X0, GRAVE_Y0, GRAVE_Y1 = 30, 100, 186   -- the grave field, art pixels
+local function Tooltip(self)
+    local e = self.e
+    if not e then return end
+    self.hover = true
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    local c = ClassColor(e)
+    GameTooltip:AddLine(self.who, c.r, c.g, c.b)
+    local bits = {}
+    if e.lv then bits[#bits + 1] = "Level " .. e.lv end
+    if e.class then bits[#bits + 1] = e.class end
+    if #bits > 0 then GameTooltip:AddLine(table.concat(bits, " "), 0.8, 0.8, 0.8) end
+    GameTooltip:AddDoubleLine("Killing blows", tostring(e.k or 0), 1, 1, 1, 0.33, 1, 0.33)
+    GameTooltip:AddDoubleLine("Assists", tostring(e.a or 0), 1, 1, 1, 0.6, 0.9, 0.6)
+    GameTooltip:AddDoubleLine("They killed you", tostring(e.d or 0), 1, 1, 1, 1, 0.33, 0.33)
+    if e.last then GameTooltip:AddDoubleLine("Last fight", date("%b %d %H:%M", e.last), 1, 1, 1, 0.8, 0.8, 0.8) end
+    if e.zone then GameTooltip:AddDoubleLine("Where", e.zone, 1, 1, 1, 0.8, 0.8, 0.8) end
+    if (e.d or 0) > GY.Kills(e) then GameTooltip:AddLine("Nemesis: they won more often", 1, 0.3, 0.3) end
+    if HS.IsKos and HS.IsKos(self.who) then GameTooltip:AddLine("On your blacklist", 1, 0.25, 0.25) end
+    if not GY.visit and not GY.test then GameTooltip:AddLine("Right-click: blacklist note", 0.5, 0.5, 0.5) end
+    GameTooltip:Show()
+end
+local function Untip(self) self.hover = false GameTooltip:Hide() end
+local function RightClick(self, button)
+    if button == "RightButton" and self.who and HS.BLAskNote and not GY.test and not GY.visit then HS.BLAskNote(self.who) end
+end
 
-local function GraveButton(i)
-    local b = graveBtns[i]
+local function MarkerButton(parent)
+    local b = CreateFrame("Button", nil, parent)
+    b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    b:SetScript("OnEnter", Tooltip)
+    b:SetScript("OnLeave", Untip)
+    b:SetScript("OnClick", RightClick)
+    return b
+end
+
+-- front row: big graves with name and kills/deaths
+local function BigGrave(i)
+    local b = pools.big[i]
     if b then return b end
-    b = CreateFrame("Button", nil, content)
-    b:SetSize(CELL_W, CELL_H)
+    b = MarkerButton(fieldLayers.big)
+    b:SetSize(92, 92)
     b.mound = NewTex(b, "ARTWORK", 0)
     b.mound:SetSize(ART.sprites.mound.w * PX, ART.sprites.mound.h * PX)
     b.mound:SetPoint("BOTTOM", b, "BOTTOM", 0, 26)
@@ -643,82 +723,292 @@ local function GraveButton(i)
     b.name = b:CreateFontString(nil, "OVERLAY")
     PixelFont(b.name, 10)
     b.name:SetPoint("BOTTOM", b, "BOTTOM", 0, 13)
-    b.name:SetWidth(CELL_W - 2)
+    b.name:SetWidth(90)
     b.name:SetWordWrap(false)
     b.count = b:CreateFontString(nil, "OVERLAY")
     PixelFont(b.count, 10)
     b.count:SetPoint("BOTTOM", b, "BOTTOM", 0, 1)
-    b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    b:SetScript("OnEnter", function(self)
-        local e = self.e
-        if not e then return end
-        self.hover = true
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        local c = e.classTag and RAID_CLASS_COLORS and RAID_CLASS_COLORS[e.classTag]
-        GameTooltip:AddLine(self.who, c and c.r or 1, c and c.g or 0.3, c and c.b or 0.25)
-        local bits = {}
-        if e.lv then bits[#bits + 1] = "Level " .. e.lv end
-        if e.class then bits[#bits + 1] = e.class end
-        if #bits > 0 then GameTooltip:AddLine(table.concat(bits, " "), 0.8, 0.8, 0.8) end
-        GameTooltip:AddDoubleLine("You killed them", tostring(e.k or 0), 1, 1, 1, 0.33, 1, 0.33)
-        GameTooltip:AddDoubleLine("They killed you", tostring(e.d or 0), 1, 1, 1, 1, 0.33, 0.33)
-        if e.last then GameTooltip:AddDoubleLine("Last fight", date("%b %d %H:%M", e.last), 1, 1, 1, 0.8, 0.8, 0.8) end
-        if e.zone then GameTooltip:AddDoubleLine("Where", e.zone, 1, 1, 1, 0.8, 0.8, 0.8) end
-        if (e.d or 0) > (e.k or 0) then GameTooltip:AddLine("Nemesis: they won more often", 1, 0.3, 0.3) end
-        if HS.IsKos and HS.IsKos(self.who) then GameTooltip:AddLine("On your blacklist", 1, 0.25, 0.25) end
-        GameTooltip:AddLine("Right-click: blacklist note", 0.5, 0.5, 0.5)
-        GameTooltip:Show()
-    end)
-    b:SetScript("OnLeave", function(self) self.hover = false GameTooltip:Hide() end)
-    b:SetScript("OnClick", function(self, button)
-        if button == "RightButton" and self.who and HS.BLAskNote and not GY.test then HS.BLAskNote(self.who) end
-    end)
-    graveBtns[i] = b
+    pools.big[i] = b
     return b
 end
+-- the rows behind: the same graves at half size, no labels
+local function MedGrave(i)
+    local b = pools.med[i]
+    if b then return b end
+    b = MarkerButton(fieldLayers.med)
+    b.stone = NewTex(b, "ARTWORK", 1)
+    b.stone:SetPoint("BOTTOM")
+    b.ghost = NewTex(b, "OVERLAY", 2)
+    b.ghost:SetSize(ART.sprites.nemesis.w, ART.sprites.nemesis.h)
+    b.ghost:Hide()
+    pools.med[i] = b
+    return b
+end
+local function SmallGrave(i)
+    local b = pools.small[i]
+    if b then return b end
+    b = MarkerButton(fieldLayers.small)
+    b.stone = NewTex(b, "ARTWORK", 1)
+    b.stone:SetAllPoints()
+    pools.small[i] = b
+    return b
+end
+local function Dot(i)
+    local t = pools.dot[i]
+    if t then return t end
+    t = fieldLayers.dot:CreateTexture(nil, "ARTWORK")
+    pools.dot[i] = t
+    return t
+end
 
-local function Layout()
+-- The field: the players you fought most stand as big graves at the
+-- front; behind them smaller graves, then tiny ones, then a sea of dots
+-- running back to the fence. A young graveyard is a few big graves; a
+-- big one is a crowd that fades into the distance.
+local BIG_SLOTS = { 136, 184, 88, 232, 40, 280 }
+local BIG_MAX = 6
+local MED_ROWS = { { 160, 12, 22 }, { 147, 13, 20 } }          -- y, count, spacing
+local SMALL_ROWS = { { 135, 26, 10 }, { 128, 28, 9 }, { 122, 30, 8.5 } }
+local DOT_ROWS = { { 117, 3 }, { 115, 3 }, { 113, 2.6 }, { 111, 2.4 }, { 109, 2.2 }, { 107, 2 },
+    { 105, 2 }, { 103, 1.8 }, { 101, 1.6 }, { 99, 1.5 } }          -- y, spacing
+local FIELD_X0, FIELD_X1 = 28, 292
+local function SlotsIn(count, spacing, x0, x1)
+    local width = (count - 1) * spacing
+    return 160 - width / 2
+end
+
+function GY.Layout()
     if not win then return end
     local graves = Current()
     local list = {}
     for name, e in pairs(graves) do list[#list + 1] = { name = name, e = e } end
-    table.sort(list, Sorter(ui.sort))
-    local shown = math.min(#list, 300)
+    table.sort(list, Importance)
+    local idx = 1
     local seenBefore = GY.openedAt or 0
-    for i = 1, shown do
-        local it, b = list[i], GraveButton(i)
+    -- big graves
+    local nBig = math.min(BIG_MAX, #list)
+    for i = 1, nBig do
+        local it, b = list[idx], BigGrave(i)
+        idx = idx + 1
         local e = it.e
         b.e, b.who = e, it.name
-        local col, row = (i - 1) % COLS, math.floor((i - 1) / COLS)
         b:ClearAllPoints()
-        b:SetPoint("TOPLEFT", content, "TOPLEFT", col * CELL_W, -row * CELL_H)
+        b:SetPoint("BOTTOM", scene, "TOPLEFT", BIG_SLOTS[i] * PX, -188 * PX)
         local tier = GY.Tier(e)
-        local s = ART.sprites[tier]
-        b.stone:SetSize(s.w * PX, s.h * PX)
+        local sp = ART.sprites[tier]
+        b.stone:SetSize(sp.w * PX, sp.h * PX)
         SetFrame(b.stone, tier, 1)
         b.stone:ClearAllPoints()
         b.stone:SetPoint("BOTTOM", b, "BOTTOM", 0, 30)
-        local fresh = (e.last or 0) > time() - 3600
-        SetFrame(b.mound, fresh and "mound_fresh" or "mound", 1)
-        local nemesis = (e.d or 0) > (e.k or 0)
-        b.ghost:SetShown(nemesis)
-        b.ghostY = 30 + s.h * PX - 4
+        SetFrame(b.mound, ((e.last or 0) > time() - 3600) and "mound_fresh" or "mound", 1)
+        b.ghost:SetShown((e.d or 0) > GY.Kills(e))
+        b.ghostY = 30 + sp.h * PX - 4
         b.ghost:ClearAllPoints()
         b.ghost:SetPoint("BOTTOM", b, "BOTTOM", 10, b.ghostY)
-        local c = e.classTag and RAID_CLASS_COLORS and RAID_CLASS_COLORS[e.classTag]
-        b.name:SetText((c and Hex(c.r, c.g, c.b) or "|cffff5040") .. it.name .. "|r")
+        local c = ClassColor(e)
+        b.name:SetText(Hex(c.r, c.g, c.b) .. it.name .. "|r")
         b.count:SetText(Counts(e))
-        -- graves new since the window was last open rise out of the ground
-        b.rise = ((e.first or 0) > seenBefore and seenBefore > 0) and 0 or nil
+        b.rise = ((e.first or 0) > seenBefore and seenBefore > 0 and not GY.test and not GY.visit) and 0 or nil
+        b.dy = nil
         b:Show()
     end
-    for i = shown + 1, #graveBtns do graveBtns[i]:Hide() end
-    local rows = math.max(1, math.ceil(shown / COLS))
-    content:SetHeight(rows * CELL_H)
-    ui.empty:SetShown(shown == 0)
-    ui.more:SetText(#list > shown and ("+%d more"):format(#list - shown) or "")
+    for i = nBig + 1, #pools.big do pools.big[i]:Hide() end
+    -- medium graves
+    local m = 0
+    for _, row in ipairs(MED_ROWS) do
+        local y, count, sp = row[1], row[2], row[3]
+        local x0 = SlotsIn(count, sp)
+        for k = 1, count do
+            local it = list[idx]
+            if not it then break end
+            idx, m = idx + 1, m + 1
+            local b, e = MedGrave(m), it.e
+            b.e, b.who = e, it.name
+            local tier = GY.Tier(e)
+            local s2 = ART.sprites[tier]
+            b:SetSize(s2.w, s2.h)
+            b.stone:SetSize(s2.w, s2.h)
+            SetFrame(b.stone, tier, 1)
+            b.ghost:SetShown((e.d or 0) > GY.Kills(e))
+            b.ghost:ClearAllPoints()
+            b.ghost:SetPoint("BOTTOM", b, "TOP", 4, 0)
+            b:ClearAllPoints()
+            b:SetPoint("BOTTOM", scene, "TOPLEFT", (x0 + (k - 1) * sp) * PX, -y * PX)
+            b:Show()
+        end
+    end
+    for i = m + 1, #pools.med do pools.med[i]:Hide() end
+    -- tiny graves
+    local n = 0
+    for _, row in ipairs(SMALL_ROWS) do
+        local y, count, sp = row[1], row[2], row[3]
+        local x0 = SlotsIn(count, sp)
+        for k = 1, count do
+            local it = list[idx]
+            if not it then break end
+            idx, n = idx + 1, n + 1
+            local b, e = SmallGrave(n), it.e
+            b.e, b.who = e, it.name
+            local tier = MiniTier(e)
+            local s3 = ART.sprites[tier]
+            b:SetSize(s3.w * PX, s3.h * PX)
+            SetFrame(b.stone, tier, 1)
+            b:ClearAllPoints()
+            b:SetPoint("BOTTOM", scene, "TOPLEFT", math.floor(x0 + (k - 1) * sp + 0.5) * PX, -y * PX)
+            b:Show()
+        end
+    end
+    for i = n + 1, #pools.small do pools.small[i]:Hide() end
+    -- dots, in class colours, getting smaller toward the fence
+    local d = 0
+    for r, row in ipairs(DOT_ROWS) do
+        local y, sp = row[1], row[2]
+        local count = math.floor((FIELD_X1 - FIELD_X0) / sp)
+        local size = r <= 4 and PX or (r <= 7 and PX * 0.75 or PX * 0.5)
+        local x0 = 160 - (count - 1) * sp / 2
+        for k = 1, count do
+            local it = list[idx]
+            if not it then break end
+            idx, d = idx + 1, d + 1
+            local t = Dot(d)
+            local c = ClassColor(it.e)
+            local dim = 0.55 + 0.45 * (1 - r / #DOT_ROWS)
+            t:SetColorTexture(c.r * dim, c.g * dim, c.b * dim, 1)
+            t:SetSize(size, size)
+            local jitter = ((d * 37) % 5 - 2) * 0.15
+            t:ClearAllPoints()
+            t:SetPoint("CENTER", scene, "TOPLEFT", (x0 + (k - 1) * sp + jitter) * PX, -(y + ((k % 2) * 0.5)) * PX)
+            t:Show()
+        end
+    end
+    for i = d + 1, #pools.dot do pools.dot[i]:Hide() end
+    local rest = #list - idx + 1
+    ui.more:SetText(rest > 0 and ("+%d more graves beyond the fence (see Kills)"):format(rest) or "")
+    ui.empty:SetShown(#list == 0)
 end
 
+----------------------------------------------------------------------
+-- Kills and Killed by pages: every player as a list
+----------------------------------------------------------------------
+local PAGE_ROWS = 10
+local ROW_H = 18
+local function PageRows()
+    local p = ui.page
+    if p.rows then return p.rows end
+    p.rows = {}
+    for i = 1, PAGE_ROWS do
+        local r = CreateFrame("Button", nil, p)
+        r:SetHeight(ROW_H)
+        r:SetPoint("TOPLEFT", 10, -30 - (i - 1) * ROW_H)
+        r:SetPoint("RIGHT", p, "RIGHT", -10, 0)
+        r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        r.bg = r:CreateTexture(nil, "BACKGROUND")
+        r.bg:SetAllPoints()
+        r.bg:SetColorTexture(1, 1, 1, (i % 2 == 0) and 0.05 or 0)
+        r.hl = r:CreateTexture(nil, "HIGHLIGHT")
+        r.hl:SetAllPoints()
+        r.hl:SetColorTexture(1, 0.9, 0.5, 0.12)
+        r.icon = NewTex(r, "ARTWORK", 0)
+        r.icon:SetPoint("LEFT", 28, 0)
+        r.cols = {}
+        local X = { 0, 46, 230, 360, 430, 500 }
+        local J = { "RIGHT", "LEFT", "LEFT", "RIGHT", "RIGHT", "RIGHT" }
+        for c = 1, 6 do
+            local fs = r:CreateFontString(nil, "OVERLAY")
+            PixelFont(fs, 10)
+            fs:SetJustifyH(J[c])
+            if J[c] == "RIGHT" then
+                fs:SetPoint("RIGHT", r, "LEFT", c == 1 and 22 or X[c] + 50, 0)
+            else
+                fs:SetPoint("LEFT", r, "LEFT", X[c], 0)
+            end
+            fs:SetWordWrap(false)
+            r.cols[c] = fs
+        end
+        r:SetScript("OnEnter", Tooltip)
+        r:SetScript("OnLeave", Untip)
+        r:SetScript("OnClick", RightClick)
+        p.rows[i] = r
+    end
+    return p.rows
+end
+
+function GY.FillPage()
+    if not win or ui.tab == 1 then return end
+    local graves = Current()
+    local list = {}
+    local killsTab = ui.tab == 2
+    for name, e in pairs(graves) do
+        if (killsTab and GY.Kills(e) > 0) or (not killsTab and (e.d or 0) > 0) then
+            list[#list + 1] = { name = name, e = e }
+        end
+    end
+    table.sort(list, function(a, b)
+        local va = killsTab and GY.Kills(a.e) or (a.e.d or 0)
+        local vb = killsTab and GY.Kills(b.e) or (b.e.d or 0)
+        if va ~= vb then return va > vb end
+        return a.name < b.name
+    end)
+    local p = ui.page
+    p.list = list
+    local maxOff = math.max(0, #list - PAGE_ROWS)
+    p.offset = math.max(0, math.min(p.offset or 0, maxOff))
+    p.title:SetText(killsTab and ("Players you killed: |cffffffff%d|r"):format(#list)
+        or ("Players who killed you: |cffffffff%d|r"):format(#list))
+    local h = p.head
+    if killsTab then
+        h[3]:SetText("Level / class") h[4]:SetText("Kills") h[5]:SetText("Assists") h[6]:SetText("Deaths")
+    else
+        h[3]:SetText("Level / class") h[4]:SetText("Killed you") h[5]:SetText("You killed") h[6]:SetText("Last")
+    end
+    local rows = PageRows()
+    for i = 1, PAGE_ROWS do
+        local r, it = rows[i], list[p.offset + i]
+        if it then
+            local e = it.e
+            r.e, r.who = e, it.name
+            local c = ClassColor(e)
+            local tier = MiniTier(e)
+            local s4 = ART.sprites[tier]
+            r.icon:SetSize(s4.w * PX, s4.h * PX)
+            SetFrame(r.icon, tier, 1)
+            r.cols[1]:SetText("|cff888899" .. (p.offset + i) .. "|r")
+            r.cols[2]:SetText(Hex(c.r, c.g, c.b) .. it.name .. "|r")
+            r.cols[3]:SetText("|cffaaaaaa" .. ((e.lv and (e.lv .. " ") or "") .. (e.class or "")) .. "|r")
+            if killsTab then
+                r.cols[4]:SetText("|cff55ff55" .. GY.Kills(e) .. "|r")
+                r.cols[5]:SetText("|cff99dd99" .. (e.a or 0) .. "|r")
+                r.cols[6]:SetText("|cffff5555" .. (e.d or 0) .. "|r")
+            else
+                r.cols[4]:SetText("|cffff5555" .. (e.d or 0) .. "|r")
+                r.cols[5]:SetText("|cff55ff55" .. GY.Kills(e) .. "|r")
+                r.cols[6]:SetText("|cffaaaaaa" .. (e.last and date("%b %d", e.last) or "") .. "|r")
+            end
+            r:Show()
+        else
+            r:Hide()
+        end
+    end
+    p.empty:SetShown(#list == 0)
+    p.empty:SetText(killsTab and "No kills yet." or "Nobody has killed you yet.")
+    p.scroll:SetText(#list > PAGE_ROWS and ("%d-%d of %d  (mouse wheel)"):format(p.offset + 1,
+        math.min(#list, p.offset + PAGE_ROWS), #list) or "")
+end
+
+local function SetTab(t)
+    ui.tab = t
+    for i, b in ipairs(ui.tabs) do b.on:SetShown(i == t) end
+    local field = t == 1
+    for _, f in pairs(fieldLayers) do f:SetShown(field) end
+    ui.more:SetShown(field)
+    ui.empty:SetShown(false)
+    ui.page:SetShown(not field)
+    if field then GY.Layout() else GY.FillPage() end
+end
+
+----------------------------------------------------------------------
+-- Decorations
+----------------------------------------------------------------------
 local function AddAnimated(t, kind, x, y, extra)
     t.kind, t.ax, t.ay = kind, x, y
     t.phase = (#animated * 1.7) % 6.28
@@ -754,8 +1044,6 @@ local function Decorate(level)
                 t:Hide()
                 made[1] = t
             elseif kind == "bloodmoon" then
-                SetFrame(ui.moon, "bloodmoon", 1)
-                ui.moonGlow:SetVertexColor(1, 0.3, 0.25)
                 made[1] = ui.moon
             else
                 local t
@@ -770,9 +1058,7 @@ local function Decorate(level)
                 else
                     t = Sprite(scene, scene, kind, x, y, "ARTWORK", kind == "fence" and 0 or 1)
                 end
-                if layer == "fx" then
-                    AddAnimated(t, kind, x, y)
-                elseif ANIM[kind] or kind == "crow" or kind == "star" or kind == "star_big" then
+                if layer == "fx" or ANIM[kind] or kind == "crow" or kind == "star" or kind == "star_big" then
                     AddAnimated(t, kind, x, y)
                 end
                 made[1] = t
@@ -783,12 +1069,19 @@ local function Decorate(level)
 end
 
 local function Header()
-    local graves, kills, deaths = Current()
+    local graves, kills, assists, deaths = Current()
     local n = 0
     for _ in pairs(graves) do n = n + 1 end
-    local level = GY.Level(kills)
+    local total = GY.Total(kills, assists)
+    local level = GY.Level(total)
     ui.level:SetText(tostring(level))
-    ui.stats:SetText(("%d graves   |cff55ff55%d kills|r   |cffff5555%d deaths|r"):format(n, kills, deaths))
+    local v = GY.visit
+    ui.title:SetText(v and (v.who:upper() .. "'S GRAVEYARD") or "GRAVEYARD")
+    ui.back:SetShown(v ~= nil)
+    ui.next:SetShown(v == nil)
+    ui.test:SetShown(GY.test ~= nil and not v)
+    ui.stats:SetText(("|cff55ff55%d kills|r |cff99aa99(%d killing blows, %d assists)|r   |cffff5555%d deaths|r   %d graves")
+        :format(total, kills, assists, deaths, n))
     local segs = #ui.segs
     if level >= MAX_LEVEL then
         ui.progress:SetText("Max level reached")
@@ -797,19 +1090,17 @@ local function Header()
     else
         local lo, hi = GY.KillsFor(level), GY.KillsFor(level + 1)
         if level == 1 then lo = 0 end
-        local frac = (kills - lo) / (hi - lo)
+        local frac = (total - lo) / (hi - lo)
         local lit = math.floor(frac * segs + 1e-6)
         for i = 1, segs do
             if i <= lit then ui.segs[i]:SetColorTexture(0.95, 0.75, 0.2)
             else ui.segs[i]:SetColorTexture(0.18, 0.16, 0.24) end
         end
-        ui.progress:SetText(("%d / %d kills to level %d"):format(kills, hi, level + 1))
+        ui.progress:SetText(("%d / %d kills to level %d"):format(total, hi, level + 1))
         ui.next:SetText("Next: |cffffd060" .. UNLOCKS[level + 1][5] .. "|r")
     end
-    ui.test:SetShown(GY.test ~= nil)
-    ui.sortBtn.text:SetText(SORTS[ui.sort])
     Decorate(level)
-    -- decorations above the current level (after test mode) hide again
+    -- decorations above the current level (after test mode or a visit) hide again
     for l, made in pairs(placed) do
         for _, t in ipairs(made) do
             if t ~= ui.moon then t:SetShown(l <= level and (t.kind ~= "shooting")) end
@@ -877,10 +1168,10 @@ local function Animate(self, elapsed)
             end
         end
     end
-    -- the moon's glow breathes
     ui.moonGlow:SetAlpha(0.55 + 0.2 * math.sin(t * 0.9))
-    -- graves: nemesis ghosts bob, hovered graves lift, new graves rise
-    for _, b in ipairs(graveBtns) do
+    if ui.tab ~= 1 then return end
+    -- big graves: nemesis ghosts bob, hovered graves lift, new graves rise
+    for _, b in ipairs(pools.big) do
         if b:IsShown() then
             if b.ghost:IsShown() then
                 b.ghost:SetPoint("BOTTOM", b, "BOTTOM", 10, b.ghostY + math.floor(math.sin(t * 2 + b.ghostY) * 2) * PX)
@@ -903,8 +1194,53 @@ local function Animate(self, elapsed)
             end
         end
     end
-    -- level badge shimmer
-    ui.star:SetAlpha(0.85 + 0.15 * math.sin(t * 3))
+    local f = math.floor(t / 0.4) % 2 + 1
+    for _, b in ipairs(pools.med) do
+        if b:IsShown() and b.ghost:IsShown() and b.ghost.frame ~= f then
+            b.ghost.frame = f
+            SetFrame(b.ghost, "nemesis", f)
+        end
+    end
+end
+
+----------------------------------------------------------------------
+-- Building the window
+----------------------------------------------------------------------
+local function FlatButton(parent, w, h, text, onClick)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetSize(w, h)
+    local o = b:CreateTexture(nil, "BACKGROUND")
+    o:SetAllPoints()
+    o:SetColorTexture(0.05, 0.04, 0.08, 1)
+    b.face = b:CreateTexture(nil, "BORDER")
+    b.face:SetPoint("TOPLEFT", 2, -2)
+    b.face:SetPoint("BOTTOMRIGHT", -2, 2)
+    b.face:SetColorTexture(0.25, 0.2, 0.34, 1)
+    b.on = b:CreateTexture(nil, "ARTWORK")
+    b.on:SetPoint("TOPLEFT", 2, -2)
+    b.on:SetPoint("BOTTOMRIGHT", -2, 2)
+    b.on:SetColorTexture(0.62, 0.45, 0.12, 1)
+    b.on:Hide()
+    local hl = b:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints(b.face)
+    hl:SetColorTexture(1, 1, 1, 0.12)
+    b.text = b:CreateFontString(nil, "OVERLAY")
+    PixelFont(b.text, 10)
+    b.text:SetPoint("CENTER")
+    b.text:SetText(text)
+    b:SetScript("OnClick", onClick)
+    return b
+end
+
+function GY.ApplyScale()
+    local db = DB()
+    if win then win:SetScale(db and tonumber(db.gyScale) or 1.2) end
+end
+local function Resize(step)
+    local db = DB()
+    if not db then return end
+    db.gyScale = math.max(0.8, math.min(1.8, (tonumber(db.gyScale) or 1.2) + step))
+    GY.ApplyScale()
 end
 
 local function Build()
@@ -919,10 +1255,15 @@ local function Build()
     win:RegisterForDrag("LeftButton")
     win:SetScript("OnDragStart", function(self) self:StartMoving() end)
     win:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
+    win:EnableMouseWheel(true)
+    win:SetScript("OnMouseWheel", function(_, delta)
+        if IsControlKeyDown and IsControlKeyDown() then Resize(delta * 0.1) end
+    end)
     win:Hide()
     if UISpecialFrames then table.insert(UISpecialFrames, "HordeSenseGraveyard") end   -- Esc closes it
-    ui = { sort = 1 }
+    ui = { tab = 1 }
     GY.ui = ui
+    GY.ApplyScale()
 
     -- a chunky pixel frame: dark outline, light bevel, dark panel
     local function Box(parent, inset, r, g, b, layer, sub)
@@ -937,46 +1278,42 @@ local function Build()
     Box(win, PX * 2, 0.16, 0.13, 0.22, "BACKGROUND", -6)
     Box(win, PX * 3, 0.1, 0.08, 0.14, "BACKGROUND", -5)
 
-    -- header
+    -- header: level badge, title, totals, progress
     local badge2 = win:CreateTexture(nil, "ARTWORK", nil, -2)
-    badge2:SetSize(44, 44)
+    badge2:SetSize(52, 52)
     badge2:SetPoint("TOPLEFT", EDGE + 8, -EDGE - 8)
     badge2:SetColorTexture(0.95, 0.75, 0.2, 1)
-    ui.star = badge2
     local badge = win:CreateTexture(nil, "ARTWORK", nil, -1)
-    badge:SetSize(40, 40)
+    badge:SetSize(48, 48)
     badge:SetPoint("CENTER", badge2, "CENTER")
     badge:SetColorTexture(0.32, 0.2, 0.05, 1)
     ui.level = win:CreateFontString(nil, "OVERLAY")
-    PixelFont(ui.level, 18)
-    ui.level:SetPoint("CENTER", badge, "CENTER", 0, 3)
+    PixelFont(ui.level, 20)
+    ui.level:SetPoint("CENTER", badge, "CENTER", 0, 4)
     ui.level:SetTextColor(1, 0.86, 0.35)
     local lvTag = win:CreateFontString(nil, "OVERLAY")
     PixelFont(lvTag, 8)
-    lvTag:SetPoint("BOTTOM", badge, "BOTTOM", 0, 3)
+    lvTag:SetPoint("BOTTOM", badge, "BOTTOM", 0, 4)
     lvTag:SetText("LEVEL")
     lvTag:SetTextColor(0.95, 0.75, 0.3)
 
-    local title = win:CreateFontString(nil, "OVERLAY")
-    PixelFont(title, 18)
-    title:SetPoint("TOPLEFT", badge, "TOPRIGHT", 12, 0)
-    title:SetText("GRAVEYARD")
-    title:SetTextColor(0.85, 0.82, 1)
+    ui.title = win:CreateFontString(nil, "OVERLAY")
+    PixelFont(ui.title, 18)
+    ui.title:SetPoint("TOPLEFT", badge2, "TOPRIGHT", 12, 0)
+    ui.title:SetTextColor(0.85, 0.82, 1)
     ui.test = win:CreateFontString(nil, "OVERLAY")
     PixelFont(ui.test, 10)
-    ui.test:SetPoint("LEFT", title, "RIGHT", 8, 0)
+    ui.test:SetPoint("LEFT", ui.title, "RIGHT", 8, 0)
     ui.test:SetText("|cffff8040TEST DATA|r")
     ui.stats = win:CreateFontString(nil, "OVERLAY")
     PixelFont(ui.stats, 10)
-    ui.stats:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
+    ui.stats:SetPoint("TOPLEFT", ui.title, "BOTTOMLEFT", 0, -7)
     ui.stats:SetTextColor(0.85, 0.85, 0.9)
-
-    -- progress to the next level: 20 pixel segments
     ui.segs = {}
     for i = 1, 20 do
         local s = win:CreateTexture(nil, "ARTWORK")
         s:SetSize(10, 8)
-        s:SetPoint("TOPLEFT", ui.stats, "BOTTOMLEFT", (i - 1) * 12, -8)
+        s:SetPoint("TOPLEFT", ui.stats, "BOTTOMLEFT", (i - 1) * 12, -9)
         ui.segs[i] = s
     end
     local segBack = win:CreateTexture(nil, "BORDER")
@@ -989,7 +1326,7 @@ local function Build()
     ui.progress:SetTextColor(1, 0.85, 0.4)
     ui.next = win:CreateFontString(nil, "OVERLAY")
     PixelFont(ui.next, 10)
-    ui.next:SetPoint("TOPRIGHT", win, "TOPRIGHT", -EDGE - 10, -EDGE - 34)
+    ui.next:SetPoint("BOTTOMRIGHT", win, "TOPRIGHT", -EDGE - 10, -HEAD - EDGE + 10)
     ui.next:SetJustifyH("RIGHT")
     ui.next:SetTextColor(0.8, 0.8, 0.85)
 
@@ -997,33 +1334,26 @@ local function Build()
     close:SetPoint("TOPRIGHT", -2, -2)
     close:SetScript("OnClick", function() win:Hide() end)
 
-    local sortBtn = CreateFrame("Button", nil, win)
-    ui.sortBtn = sortBtn
-    sortBtn:SetSize(110, 18)
-    sortBtn:SetPoint("TOPRIGHT", win, "TOPRIGHT", -EDGE - 34, -EDGE - 8)
-    local sb = sortBtn:CreateTexture(nil, "BACKGROUND")
-    sb:SetAllPoints()
-    sb:SetColorTexture(0.05, 0.04, 0.08, 1)
-    local sb2 = sortBtn:CreateTexture(nil, "BORDER")
-    sb2:SetPoint("TOPLEFT", 2, -2)
-    sb2:SetPoint("BOTTOMRIGHT", -2, 2)
-    sb2:SetColorTexture(0.25, 0.2, 0.34, 1)
-    sortBtn.hl = sortBtn:CreateTexture(nil, "HIGHLIGHT")
-    sortBtn.hl:SetAllPoints(sb2)
-    sortBtn.hl:SetColorTexture(1, 1, 1, 0.12)
-    sortBtn.text = sortBtn:CreateFontString(nil, "OVERLAY")
-    PixelFont(sortBtn.text, 10)
-    sortBtn.text:SetPoint("CENTER")
-    sortBtn:SetScript("OnClick", function()
-        ui.sort = ui.sort % #SORTS + 1
-        sortBtn.text:SetText(SORTS[ui.sort])
-        Layout()
-    end)
-    local sortLabel = win:CreateFontString(nil, "OVERLAY")
-    PixelFont(sortLabel, 10)
-    sortLabel:SetPoint("RIGHT", sortBtn, "LEFT", -6, 0)
-    sortLabel:SetText("Sort:")
-    sortLabel:SetTextColor(0.7, 0.7, 0.75)
+    -- tabs and buttons, top right
+    ui.tabs = {}
+    local names = { "Graveyard", "Kills", "Killed by" }
+    local prev
+    for i = #names, 1, -1 do
+        local b = FlatButton(win, i == 1 and 80 or 64, 20, names[i], function() SetTab(i) end)
+        if prev then b:SetPoint("RIGHT", prev, "LEFT", -4, 0)
+        else b:SetPoint("TOPRIGHT", win, "TOPRIGHT", -EDGE - 30, -EDGE - 8) end
+        prev = b
+        ui.tabs[i] = b
+    end
+    local visit = FlatButton(win, 64, 18, "Visit...", function(self) GY.VisitMenu(self) end)
+    visit:SetPoint("TOPRIGHT", win, "TOPRIGHT", -EDGE - 30, -EDGE - 34)
+    ui.visitBtn = visit
+    ui.back = FlatButton(win, 110, 18, "Back to mine", function() GY.visit = nil GY.Refresh() end)
+    ui.back:SetPoint("BOTTOMRIGHT", win, "TOPRIGHT", -EDGE - 10, -HEAD - EDGE + 6)
+    local bigger = FlatButton(win, 18, 20, "+", function() Resize(0.1) end)
+    bigger:SetPoint("RIGHT", ui.tabs[1], "LEFT", -10, 0)
+    local smaller = FlatButton(win, 18, 20, "-", function() Resize(-0.1) end)
+    smaller:SetPoint("RIGHT", bigger, "LEFT", -2, 0)
 
     -- the scene
     scene = CreateFrame("Frame", nil, win)
@@ -1034,61 +1364,98 @@ local function Build()
     bg:SetAllPoints()
     local n = ART.size
     bg:SetTexCoord(ART.bg[1] / n, (ART.bg[1] + ART.bg[3]) / n, ART.bg[2] / n, (ART.bg[2] + ART.bg[4]) / n)
-    ui.moonGlow = Sprite(scene, scene, "glow", 262, 46, "BACKGROUND", -7)
+    ui.moonGlow = Sprite(scene, nil, "glow", 0, 0, "BACKGROUND", -7)
     ui.moonGlow:SetSize(ART.sprites.glow.w * PX * 2, ART.sprites.glow.h * PX * 2)
-    ui.moonGlow:ClearAllPoints()
     ui.moonGlow:SetPoint("CENTER", scene, "TOPLEFT", 262 * PX, -21 * PX)
     ui.moon = Sprite(scene, scene, "moon", 262, 32, "BACKGROUND", -6)
-    -- a few faint stars from the start
-    for i, p in ipairs({ { 20, 12 }, { 64, 30 }, { 104, 8 }, { 142, 26 }, { 186, 36 }, { 214, 8 }, { 300, 30 }, { 236, 52 } }) do
+    for _, p in ipairs({ { 20, 12 }, { 64, 30 }, { 104, 8 }, { 142, 26 }, { 186, 36 }, { 214, 8 }, { 300, 30 }, { 236, 52 } }) do
         local t = Sprite(scene, scene, "star", p[1], p[2], "BACKGROUND", -5)
         AddAnimated(t, "star", p[1], p[2])
     end
-
+    local base = scene:GetFrameLevel()
     back = CreateFrame("Frame", nil, scene)       -- bats, fog, shooting stars
     back:SetAllPoints()
-    back:SetFrameLevel(scene:GetFrameLevel() + 1)
-
-    scroll = CreateFrame("ScrollFrame", nil, scene)
-    scroll:SetPoint("TOPLEFT", scene, "TOPLEFT", GRAVE_X0 * PX, -GRAVE_Y0 * PX)
-    scroll:SetSize((SW - GRAVE_X0 * 2) * PX, (GRAVE_Y1 - GRAVE_Y0) * PX)
-    scroll:SetFrameLevel(scene:GetFrameLevel() + 3)
-    content = CreateFrame("Frame", nil, scroll)
-    content:SetSize(COLS * CELL_W, CELL_H)
-    scroll:SetScrollChild(content)
-    scroll:EnableMouseWheel(true)
-    scroll:SetScript("OnMouseWheel", function(self, delta)
-        local range = self:GetVerticalScrollRange() or 0
-        local v = math.max(0, math.min(range, (self:GetVerticalScroll() or 0) - delta * CELL_H / 2))
-        self:SetVerticalScroll(v)
-    end)
-    ui.empty = scene:CreateFontString(nil, "OVERLAY")
-    PixelFont(ui.empty, 12)
-    ui.empty:SetPoint("CENTER", scene, "TOPLEFT", SW * PX / 2, -140 * PX)
-    ui.empty:SetWidth(380)
-    ui.empty:SetText("No graves yet.\nKill a Horde player (or be killed by one) and they get a grave here.")
-    ui.empty:SetTextColor(0.75, 0.75, 0.85)
-    ui.more = scene:CreateFontString(nil, "OVERLAY")
-    PixelFont(ui.more, 10)
-    ui.more:SetPoint("BOTTOMRIGHT", scene, "BOTTOMRIGHT", -6, 4)
-
+    back:SetFrameLevel(base + 1)
+    -- the field, back to front
+    for i, key in ipairs({ "dot", "small", "med", "big" }) do
+        local f = CreateFrame("Frame", nil, scene)
+        f:SetAllPoints()
+        f:SetFrameLevel(base + 1 + i)
+        fieldLayers[key] = f
+    end
     front = CreateFrame("Frame", nil, scene)      -- edges, bottom row, wisps, ghosts
     front:SetAllPoints()
-    front:SetFrameLevel(scene:GetFrameLevel() + 6)
+    front:SetFrameLevel(base + 7)
+    fieldLayers.big:SetFrameLevel(base + 8)      -- names stay readable over the bottom row
     front:EnableMouse(false)
+    ui.empty = front:CreateFontString(nil, "OVERLAY")
+    PixelFont(ui.empty, 12)
+    ui.empty:SetPoint("CENTER", scene, "TOPLEFT", SW * PX / 2, -150 * PX)
+    ui.empty:SetWidth(400)
+    ui.empty:SetText("No graves yet.\nKill a Horde player (or be killed by one) and they get a grave here.")
+    ui.empty:SetTextColor(0.75, 0.75, 0.85)
+    ui.more = front:CreateFontString(nil, "OVERLAY")
+    PixelFont(ui.more, 10)
+    ui.more:SetPoint("TOPRIGHT", scene, "TOPRIGHT", -8, -94 * PX)
+    ui.more:SetTextColor(0.75, 0.75, 0.85)
+
+    -- the list pages, on a dark panel over the ground
+    local p = CreateFrame("Frame", nil, scene)
+    ui.page = p
+    p:SetPoint("TOPLEFT", scene, "TOPLEFT", 14, -86 * PX)
+    p:SetPoint("BOTTOMRIGHT", scene, "BOTTOMRIGHT", -14, 8)
+    p:SetFrameLevel(base + 10)
+    p:EnableMouse(true)
+    p:EnableMouseWheel(true)
+    p:Hide()
+    local pb = p:CreateTexture(nil, "BACKGROUND")
+    pb:SetAllPoints()
+    pb:SetColorTexture(0.04, 0.03, 0.07, 0.88)
+    local pe = p:CreateTexture(nil, "BACKGROUND", nil, -1)
+    pe:SetPoint("TOPLEFT", -2, 2)
+    pe:SetPoint("BOTTOMRIGHT", 2, -2)
+    pe:SetColorTexture(0.42, 0.36, 0.52, 1)
+    p.title = p:CreateFontString(nil, "OVERLAY")
+    PixelFont(p.title, 11)
+    p.title:SetPoint("TOPLEFT", 10, -6)
+    p.title:SetTextColor(1, 0.85, 0.4)
+    p.head = {}
+    local HX = { 0, 46, 230, 360, 430, 500 }
+    for c = 1, 6 do
+        local fs = p:CreateFontString(nil, "OVERLAY")
+        PixelFont(fs, 9)
+        fs:SetTextColor(0.6, 0.6, 0.7)
+        if c >= 4 then fs:SetPoint("TOPRIGHT", p, "TOPLEFT", 10 + HX[c] + 50, -20)
+        else fs:SetPoint("TOPLEFT", p, "TOPLEFT", 10 + HX[c], -20) end
+        p.head[c] = fs
+    end
+    p.head[2]:SetText("Name")
+    p.empty = p:CreateFontString(nil, "OVERLAY")
+    PixelFont(p.empty, 11)
+    p.empty:SetPoint("CENTER")
+    p.scroll = p:CreateFontString(nil, "OVERLAY")
+    PixelFont(p.scroll, 9)
+    p.scroll:SetPoint("TOPRIGHT", -10, -7)
+    p.scroll:SetTextColor(0.6, 0.6, 0.7)
+    p:SetScript("OnMouseWheel", function(self, delta)
+        self.offset = (self.offset or 0) - delta * 3
+        GY.FillPage()
+    end)
 
     win:SetScript("OnUpdate", Animate)
     win:SetScript("OnHide", function()
         GY.openedAt = time()
         local db = DB()
         if db then db.gyOpenedAt = GY.openedAt end
+        if GY.menu then GY.menu:Hide() end
     end)
 end
 
 function GY.Refresh()
+    if GY.button then GY.UpdateButton() end
     if not win or not win:IsShown() then return end
     Header()
-    Layout()
+    if ui.tab == 1 then GY.Layout() else GY.FillPage() end
 end
 
 function GY.Open(keep)
@@ -1099,10 +1466,252 @@ function GY.Open(keep)
     end
     if win:IsShown() and not keep then win:Hide() return end
     win:Show()
+    SetTab(ui.tab or 1)
     Header()
-    Layout()
 end
 HS.OpenGraveyard = GY.Open
+
+----------------------------------------------------------------------
+-- Visiting: see the graveyard of a party member or a friend who runs
+-- HordeSense. Ask with a whisper (an addon message, nothing in chat); they
+-- answer with their totals and their top graves.
+--   ask:    1;faction;gyq
+--   answer: 1;faction;gy;id;part;parts;payload   (payload split in parts)
+--           payload = kills,assists,deaths|Name~k~a~d~lv~C^Name~...
+----------------------------------------------------------------------
+local PREFIX = "HordeSense"
+local VISIT_MAX = 250        -- graves sent (the most fought)
+local CHUNK = 200
+local incoming = {}          -- sender -> { id, parts, got = {} }
+local asked = {}             -- who -> time asked
+
+local function Whisper(msg, to)
+    local send = C_ChatInfo and C_ChatInfo.SendAddonMessage
+    if send then pcall(send, PREFIX, msg, "WHISPER", to) end
+end
+
+-- what I send when someone visits me
+function GY.Payload()
+    local db = GY.Data()
+    local list = {}
+    for name, e in pairs(db.graves) do list[#list + 1] = { name = name, e = e } end
+    table.sort(list, Importance)
+    local out = {}
+    for i = 1, math.min(VISIT_MAX, #list) do
+        local e = list[i].e
+        out[#out + 1] = ("%s~%d~%d~%d~%d~%s"):format(list[i].name, e.k or 0, e.a or 0, e.d or 0, e.lv or 0,
+            HS.CLASS_CODE and e.classTag and HS.CLASS_CODE[e.classTag] or "")
+    end
+    return ("%d,%d,%d|%s"):format(db.gyKills, db.gyAssists, db.gyDeaths, table.concat(out, "^"))
+end
+
+function GY.Answer(to)
+    local db = DB()
+    if not db then return end
+    local faction = db.faction
+    if not db.gyShare then
+        Whisper(("1;%s;gy;0;1;1;off"):format(faction), to)
+        return
+    end
+    local payload = GY.Payload()
+    local parts = {}
+    for i = 1, #payload, CHUNK do parts[#parts + 1] = payload:sub(i, i + CHUNK - 1) end
+    local id = math.random(1000, 9999)
+    for i, part in ipairs(parts) do
+        C_Timer.After((i - 1) * 0.15, function()
+            Whisper(("1;%s;gy;%d;%d;%d;%s"):format(faction, id, i, #parts, part), to)
+        end)
+    end
+end
+
+function GY.Parse(who, payload)
+    local totals, body = payload:match("^([^|]*)|(.*)$")
+    if not totals then return nil end
+    local k, a, d = totals:match("^(%d+),(%d+),(%d+)$")
+    local graves = {}
+    for item in (body or ""):gmatch("[^%^]+") do
+        local name, ek, ea, ed, lv, cl = item:match("^([^~]+)~(%d+)~(%d+)~(%d+)~(%d+)~(%a*)$")
+        if name then
+            local tag = HS.CLASS_OF and HS.CLASS_OF[cl]
+            graves[name] = { k = tonumber(ek), a = tonumber(ea), d = tonumber(ed),
+                lv = tonumber(lv) ~= 0 and tonumber(lv) or nil, classTag = tag,
+                class = tag and LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[tag] or nil }
+        end
+    end
+    return { who = who, graves = graves, kills = tonumber(k) or 0, assists = tonumber(a) or 0,
+        deaths = tonumber(d) or 0 }
+end
+
+-- from HordeSense.lua's addon message handler (whispers included)
+function GY.OnMessage(msg, channel, sender)
+    local db = DB()
+    if not db then return end
+    local ver, faction, kind, id, part, parts, payload = strsplit(";", msg, 7)
+    if ver ~= "1" or faction ~= db.faction then return end
+    local who = sender and sender:match("^[^-]+") or sender
+    if kind == "gyq" then
+        GY.Answer(sender)
+    elseif kind == "gy" then
+        if not asked[who] then return end   -- only graveyards I asked for
+        part, parts = tonumber(part), tonumber(parts)
+        if not part or not parts then return end
+        if payload == "off" then
+            asked[who] = nil
+            HS.Print(who .. " doesn't share their graveyard")
+            return
+        end
+        local inc = incoming[who]
+        if not inc or inc.id ~= id then inc = { id = id, parts = parts, got = {}, n = 0 } incoming[who] = inc end
+        if not inc.got[part] then inc.got[part] = payload or "" inc.n = inc.n + 1 end
+        if inc.n >= inc.parts then
+            incoming[who], asked[who] = nil, nil
+            local v = GY.Parse(who, table.concat(inc.got))
+            if v then
+                GY.visit = v
+                GY.Open(true)
+                GY.Refresh()
+            end
+        end
+    end
+end
+
+function GY.Visit(name)
+    local db = DB()
+    if not db or not name or name == "" then return end
+    local who = name:match("^[^-]+")
+    asked[who] = GetTime()
+    Whisper(("1;%s;gyq"):format(db.faction), name)
+    HS.Print(("asking %s for their graveyard..."):format(who))
+    C_Timer.After(8, function()
+        if asked[who] and GetTime() - asked[who] >= 7.9 then
+            asked[who] = nil
+            HS.Print(("%s didn't answer: they need HordeSense with the graveyard, and to be online"):format(who))
+        end
+    end)
+end
+
+-- who can be visited: group members running HordeSense and online friends
+function GY.Visitable()
+    local list, seenNames = {}, {}
+    local function add(n, tag)
+        if n and not seenNames[n] then seenNames[n] = true list[#list + 1] = { name = n, tag = tag } end
+    end
+    for _, n in ipairs(HS.UserList and HS.UserList() or {}) do add(n, "group") end
+    if C_FriendList and C_FriendList.GetNumFriends then
+        local ok, num = pcall(C_FriendList.GetNumFriends)
+        for i = 1, (ok and num or 0) do
+            local okI, info = pcall(C_FriendList.GetFriendInfoByIndex, i)
+            if okI and info and info.connected and Usable(info.name) then add(info.name, "friend") end
+        end
+    end
+    return list
+end
+
+function GY.VisitMenu(anchor)
+    local m = GY.menu
+    if not m then
+        m = CreateFrame("Frame", nil, win)
+        GY.menu = m
+        m:SetFrameStrata("DIALOG")
+        m:SetWidth(170)
+        local mb = m:CreateTexture(nil, "BACKGROUND")
+        mb:SetAllPoints()
+        mb:SetColorTexture(0.05, 0.04, 0.08, 0.96)
+        local me = m:CreateTexture(nil, "BACKGROUND", nil, -1)
+        me:SetPoint("TOPLEFT", -2, 2)
+        me:SetPoint("BOTTOMRIGHT", 2, -2)
+        me:SetColorTexture(0.42, 0.36, 0.52, 1)
+        m.items = {}
+        m.note = m:CreateFontString(nil, "OVERLAY")
+        PixelFont(m.note, 9)
+        m.note:SetPoint("TOPLEFT", 6, -6)
+        m.note:SetWidth(158)
+        m.note:SetJustifyH("LEFT")
+        m.note:SetTextColor(0.7, 0.7, 0.8)
+        m:Hide()
+    end
+    if m:IsShown() then m:Hide() return end
+    local list = GY.Visitable()
+    for i = 1, math.max(#list, #m.items) do
+        local it = m.items[i]
+        if not it and list[i] then
+            it = FlatButton(m, 158, 18, "", function(self) m:Hide() GY.Visit(self.who) end)
+            it:SetPoint("TOPLEFT", 6, -6 - (i - 1) * 20)
+            m.items[i] = it
+        end
+        if it then
+            if list[i] then
+                it.who = list[i].name
+                it.text:SetText(list[i].name .. " |cff999999(" .. list[i].tag .. ")|r")
+                it:Show()
+            else
+                it:Hide()
+            end
+        end
+    end
+    m.note:SetShown(#list == 0)
+    m.note:SetText("Nobody to visit: party members running HordeSense and online friends show up here. You can also type /hs gy visit Name")
+    m:SetHeight(#list == 0 and 54 or (#list * 20 + 10))
+    m:ClearAllPoints()
+    m:SetPoint("TOPRIGHT", anchor, "BOTTOMRIGHT", 0, -4)
+    m:Show()
+end
+
+----------------------------------------------------------------------
+-- A graveyard button on the right of the HordeSense counter
+----------------------------------------------------------------------
+function GY.UpdateButton()
+    local b = GY.button
+    if not b then return end
+    local db = DB()
+    b:SetShown(db and db.gyButton and true or false)
+    if db then
+        local _, k, a = Current()
+        if GY.visit or GY.test then k, a = db.gyKills or 0, db.gyAssists or 0 end
+        b.level:SetText(GY.Level(GY.Total(k, a)))
+    end
+end
+function GY.MakeButton()
+    local bar = _G.HordeSenseBar
+    if not bar or GY.button then return end
+    local b = CreateFrame("Button", "HordeSenseGraveyardButton", bar)
+    GY.button = b
+    b:SetSize(24, 26)
+    b:SetPoint("LEFT", bar, "RIGHT", 2, 0)
+    local bgT = b:CreateTexture(nil, "BACKGROUND")
+    bgT:SetAllPoints()
+    bgT:SetColorTexture(0.05, 0.04, 0.08, 0.8)
+    local icon = NewTex(b, "ARTWORK", 0)
+    local sp = ART.sprites.g_small
+    icon:SetSize(sp.w * 1.5, sp.h * 1.5)
+    icon:SetPoint("CENTER", 0, 1)
+    SetFrame(icon, "g_small", 1)
+    b.level = b:CreateFontString(nil, "OVERLAY")
+    PixelFont(b.level, 9)
+    b.level:SetPoint("BOTTOMRIGHT", 1, 0)
+    b.level:SetTextColor(1, 0.86, 0.35)
+    local hl = b:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    hl:SetColorTexture(1, 1, 1, 0.15)
+    b:SetScript("OnClick", function() GY.Open() end)
+    b:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine("Graveyard")
+        local db = DB()
+        if db then
+            GameTooltip:AddLine(("Level %d, %d kills, %d deaths"):format(GY.Level(GY.Total(db.gyKills, db.gyAssists)),
+                GY.Total(db.gyKills, db.gyAssists), db.gyDeaths), 0.8, 0.8, 0.8)
+        end
+        GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    GY.UpdateButton()
+end
+do
+    local f = CreateFrame("Frame")
+    f:RegisterEvent("PLAYER_LOGIN")
+    f:SetScript("OnEvent", function() GY.Data() GY.MakeButton() end)
+end
 
 ----------------------------------------------------------------------
 -- Level up: a chat line, a sound and a small banner

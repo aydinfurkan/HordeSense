@@ -225,6 +225,27 @@ sprite('g_crypt', [
     "MmmLLLLLLLLLLLGGgg",
     "GGGGGGGGGGGGGGGGgg",
 ])
+# tiny graves for the crowded middle of the field
+sprite('m_cross', [
+    ".n.",
+    "nnn",
+    ".n.",
+    ".n.",
+    ".b.",
+])
+sprite('m_stone', [
+    ".LL.",
+    "WLLG",
+    "WLLG",
+    "LLGg",
+])
+sprite('m_head', [
+    ".LLL.",
+    "WLLLG",
+    "WLgLG",
+    "WLLLG",
+    "LLLGg",
+])
 sprite('mound', [
     "...DDDDDDDDDD...",
     ".DDDDdDDDDDDdDD.",

@@ -48,6 +48,9 @@ local DEFAULTS = {
     partyAlertSoundId = 6674,    -- sound for that: bell toll (0 = none)
     gyTrack = true,         -- count kills and deaths for the graveyard (Graveyard.lua)
     gyChat = true,          -- chat line for each graveyard kill, death and level up
+    gyShare = true,         -- party members and friends can visit my graveyard
+    gyButton = true,        -- graveyard button on the right of the counter
+    gyScale = 1.2,          -- graveyard window size
 }
 
 local db
@@ -2185,6 +2188,11 @@ end)
 local myName
 function HS.OnAddonMessage(prefix, msg, channel, sender)
     if prefix ~= PREFIX or not db then return end
+    -- graveyard visits come as whispers too (Graveyard.lua)
+    if msg:find("^1;[^;]*;gy") then
+        if HS.GY and channel ~= "GUILD" then HS.GY.OnMessage(msg, channel, sender) end
+        return
+    end
     -- only from my group: guild copies (older versions) and whispers are
     -- ignored
     if channel ~= "PARTY" and channel ~= "RAID" and channel ~= "INSTANCE_CHAT" then return end
@@ -3119,6 +3127,11 @@ Y = Y - 30
 Header("Graveyard")
 AddCheck("gyTrack", "Count my kills and deaths for the graveyard", function(v) db.gyTrack = v end)
 AddCheck("gyChat", "Chat line on kills, deaths and new levels", function(v) db.gyChat = v end, 330)
+AddCheck("gyShare", "Let my party and friends visit my graveyard", function(v) db.gyShare = v end)
+AddCheck("gyButton", "Graveyard button beside the counter", function(v)
+    db.gyButton = v
+    if HS.GY and HS.GY.UpdateButton then HS.GY.UpdateButton() end
+end, 330)
 Button("Open graveyard", 160, subtitle, 0, Y - 2, function() if HS.OpenGraveyard then HS.OpenGraveyard(true) end end)
 Button("Test (level 50)", 160, subtitle, 170, Y - 2, function() if HS.GY then HS.GY.TestToggle(50) end end)
 Y = Y - 30
@@ -3714,6 +3727,9 @@ SlashCmdList.HORDESENSE = function(msg)
         Print("click report " .. (clickDebug and "on: click a row and look at chat" or "off"))
     elseif (cmd == "graveyard" or cmd == "gy") and arg == "debug" then
         if HS.GY then HS.GY.DebugToggle() end
+    elseif (cmd == "graveyard" or cmd == "gy") and arg:match("^visit") then
+        local who = (msg or ""):match("[Vv][Ii][Ss][Ii][Tt]%s+(%S+)")
+        if HS.GY and who then HS.GY.Visit(who) else Print("/hs gy visit Name") end
     elseif cmd == "graveyard" or cmd == "gy" then
         if HS.OpenGraveyard then HS.OpenGraveyard() end
     elseif cmd == "history" or cmd == "log" then
@@ -3721,7 +3737,7 @@ SlashCmdList.HORDESENSE = function(msg)
     elseif cmd == "config" or cmd == "options" then
         OpenSettings()
     else
-        Print("/hs on | off | sound | chat | test | test party | test targeted | test kos | test blacklist | test history | test graveyard [level] | history | graveyard | config | debug | faction horde or alliance")
+        Print("/hs on | off | sound | chat | test | test party | test targeted | test kos | test blacklist | test history | test graveyard [level] | history | gy | gy visit Name | gy debug | config | debug | faction horde or alliance")
         Print("blacklist: /hs bl | bl add [Name] [note] | bl remove [Name] | bl list | bl send | bl clear")
         Print(("status: %s, sound %s, counting %s"):format(
             db.enabled and "on" or "off", db.sound and "on" or "off", db.faction))
