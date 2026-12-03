@@ -49,7 +49,6 @@ local DEFAULTS = {
     gyTrack = true,         -- count kills and deaths for the graveyard (Graveyard.lua)
     gyChat = false,         -- chat line for each graveyard kill and death
     gyShare = true,         -- party members and friends can visit my graveyard
-    gyButton = true,        -- graveyard button on the right of the counter
     gyScale = 1.2,          -- graveyard window size
 }
 
@@ -320,7 +319,7 @@ bar:SetClampedToScreen(true)
 bar:SetMovable(true)
 bar:EnableMouse(true)
 bar:RegisterForDrag("LeftButton")
-bar:RegisterForClicks("RightButtonUp")
+bar:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 
 -- Rounded corners come from the tooltip border; without backdrop support
 -- (very old clients) fall back to a plain square.
@@ -411,7 +410,14 @@ bar:SetScript("OnDragStop", function(self)
     if db then SaveBarPosition() end
     if PlacePartyFrame then PlacePartyFrame() end
 end)
-bar:SetScript("OnClick", function() OpenSettings() end)
+-- right-click: settings; shift + left-click: the graveyard
+bar:SetScript("OnClick", function(_, button)
+    if button == "LeftButton" then
+        if IsShiftKeyDown() and HS.OpenGraveyard then HS.OpenGraveyard() end
+        return
+    end
+    OpenSettings()
+end)
 
 bar:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
@@ -3129,10 +3135,6 @@ Header("Graveyard")
 AddCheck("gyTrack", "Count my kills and deaths for the graveyard", function(v) db.gyTrack = v end)
 AddCheck("gyChat", "Chat line on kills and deaths", function(v) db.gyChat = v end, 330)
 AddCheck("gyShare", "Let my party and friends visit my graveyard", function(v) db.gyShare = v end)
-AddCheck("gyButton", "Graveyard button beside the counter", function(v)
-    db.gyButton = v
-    if HS.GY and HS.GY.UpdateButton then HS.GY.UpdateButton() end
-end, 330)
 Button("Open graveyard", 160, subtitle, 0, Y - 2, function() if HS.OpenGraveyard then HS.OpenGraveyard(true) end end)
 Button("Test (level 50)", 160, subtitle, 170, Y - 2, function() if HS.GY then HS.GY.TestToggle(50) end end)
 Y = Y - 30

@@ -292,8 +292,13 @@ HS.OnAddonMessage("HordeSense", "1;Horde;gyq", "WHISPER", "Bob")
 assert(SENT[1]:find(";off$"))
 HordeSenseDB.gyShare = true
 GY.ui.visitBtn._scripts.OnClick(GY.ui.visitBtn)
--- the counter button
-GY.MakeButton()
-assert(GY.button and GY.button:IsShown())
-GY.button._scripts.OnClick(GY.button)
+-- shift + left-click on the counter opens the graveyard; a plain left-click does not
+if GY.frame:IsShown() then slash("gy") end
+_G.IsShiftKeyDown = function() return false end
+HordeSenseBar._scripts.OnClick(HordeSenseBar, "LeftButton")
+assert(not GY.frame:IsShown(), "plain click")
+_G.IsShiftKeyDown = function() return true end
+HordeSenseBar._scripts.OnClick(HordeSenseBar, "LeftButton")
+assert(GY.frame:IsShown(), "shift-click opens")
+_G.IsShiftKeyDown = function() return false end
 print("GRAVEYARD OK")

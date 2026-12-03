@@ -1524,7 +1524,6 @@ local function Build()
 end
 
 function GY.Refresh()
-    if GY.button then GY.UpdateButton() end
     if not win or not win:IsShown() then return end
     Header()
     if ui.tab == 1 then GY.Layout() else GY.FillPage() end
@@ -1729,60 +1728,10 @@ function GY.VisitMenu(anchor)
     m:Show()
 end
 
-----------------------------------------------------------------------
--- A graveyard button on the right of the HordeSense counter
-----------------------------------------------------------------------
-function GY.UpdateButton()
-    local b = GY.button
-    if not b then return end
-    local db = DB()
-    b:SetShown(db and db.gyButton and true or false)
-    if db then
-        local _, k, a = Current()
-        if GY.visit or GY.test then k, a = db.gyKills or 0, db.gyAssists or 0 end
-        b.level:SetText(GY.Level(GY.Total(k, a)))
-    end
-end
-function GY.MakeButton()
-    local bar = _G.HordeSenseBar
-    if not bar or GY.button then return end
-    local b = CreateFrame("Button", "HordeSenseGraveyardButton", bar)
-    GY.button = b
-    b:SetSize(24, 26)
-    b:SetPoint("LEFT", bar, "RIGHT", 2, 0)
-    local bgT = b:CreateTexture(nil, "BACKGROUND")
-    bgT:SetAllPoints()
-    bgT:SetColorTexture(0.05, 0.04, 0.08, 0.8)
-    local icon = NewTex(b, "ARTWORK", 0)
-    local sp = ART.sprites.g_small
-    icon:SetSize(sp.w * 1.5, sp.h * 1.5)
-    icon:SetPoint("CENTER", 0, 1)
-    SetFrame(icon, "g_small", 1)
-    b.level = b:CreateFontString(nil, "OVERLAY")
-    PixelFont(b.level, 9)
-    b.level:SetPoint("BOTTOMRIGHT", 1, 0)
-    b.level:SetTextColor(1, 0.86, 0.35)
-    local hl = b:CreateTexture(nil, "HIGHLIGHT")
-    hl:SetAllPoints()
-    hl:SetColorTexture(1, 1, 1, 0.15)
-    b:SetScript("OnClick", function() GY.Open() end)
-    b:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:AddLine("Graveyard")
-        local db = DB()
-        if db then
-            GameTooltip:AddLine(("Level %d, %d kills, %d deaths"):format(GY.Level(GY.Total(db.gyKills, db.gyAssists)),
-                GY.Total(db.gyKills, db.gyAssists), db.gyDeaths), 0.8, 0.8, 0.8)
-        end
-        GameTooltip:Show()
-    end)
-    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    GY.UpdateButton()
-end
 do
     local f = CreateFrame("Frame")
     f:RegisterEvent("PLAYER_LOGIN")
-    f:SetScript("OnEvent", function() GY.Data() GY.MakeButton() end)
+    f:SetScript("OnEvent", function() GY.Data() end)
 end
 
 ----------------------------------------------------------------------
