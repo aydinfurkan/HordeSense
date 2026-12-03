@@ -44,8 +44,8 @@ local DEFAULTS = {
     hideInstance = true,    -- pause HordeSense (counter, list, alerts) in dungeons and raids
     kosAlert = true,        -- KOS banner + sound when a blacklisted player is near
     kosSoundId = 8459,      -- sound for that banner: PvP queue pop (0 = none)
-    partySound = false,     -- sound when my party spots a new Horde player (off: party sightings are silent, KOS too)
-    partySoundId = 3175,    -- sound for that: map ping (0 = none)
+    partyAlert = true,      -- sound when my party spots a new Horde player (off: party sightings are silent, KOS too)
+    partyAlertSoundId = 6674,    -- sound for that: bell toll (0 = none)
 }
 
 local db
@@ -278,8 +278,8 @@ function HS.PartySoundTick()
     for nm, t in pairs(HS.partyHeard) do
         if now - t > db.memory then HS.partyHeard[nm] = nil end
     end
-    local id = db.partySoundId or 3175
-    if fresh > 0 and db.partySound and id ~= 0 then PlaySound(id, "Master") end
+    local id = db.partyAlertSoundId or 6674
+    if fresh > 0 and db.partyAlert and id ~= 0 then PlaySound(id, "Master") end
 end
 C_Timer.NewTicker(0.5, function() Safe("party sound", HS.PartySoundTick) end)
 
@@ -2597,7 +2597,7 @@ function HS.InitBlacklist()
         banner:Show()
         local id = db.kosSoundId or 8459
         -- spotted by my party: silent unless party sightings have sound on
-        if id ~= 0 and (not hit.sender or db.partySound) then PlaySound(id, "Master") end
+        if id ~= 0 and (not hit.sender or db.partyAlert) then PlaySound(id, "Master") end
     end
 
     -- a chat line for each, since the banner shows only the first
@@ -3073,7 +3073,7 @@ end
 HS.AlertRow("sound", "New Horde player nearby", "soundId", 8959, function() RunTest() end)
 HS.AlertRow("targetBanner", "A Horde player targets me", "targetSoundId", 8959, function() HS.RunTargetedTest() end)
 HS.AlertRow("kosAlert", "Blacklisted player nearby", "kosSoundId", 8459, function() HS.RunKosTest() end)
-HS.AlertRow("partySound", "Party spots a Horde player", "partySoundId", 3175, function() HS.RunSharedTest() end)
+HS.AlertRow("partyAlert", "Party spots a Horde player", "partyAlertSoundId", 6674, function() HS.RunSharedTest() end)
 AddCheck("targetEye", "Show an eye on players targeting me", function(v)
     db.targetEye = v
     UpdateBar()
