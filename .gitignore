@@ -2,3 +2,4 @@
 *.zip
 .env
 tools/out/
+__pycache__/
