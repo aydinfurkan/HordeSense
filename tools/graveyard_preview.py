@@ -35,8 +35,21 @@ def unlocks():
             re.findall(r'\{ "(\w+)",\s+(-?\d+), (-?\d+),\s+"(\w+)",\s+"([^"]*)" \}', block)]
 
 
+def eras():
+    src = open(os.path.join(ROOT, 'Graveyard.lua')).read()
+    block = src[src.index('local ERAS = {'):src.index('GY.ERAS')]
+    out = {}
+    for m in re.finditer(r'\[(\d+)\] = \{ mood = \{ ([\d.]+), ([\d.]+), ([\d.]+) \},(.*?)\},\n(?=    \[|\})', block, re.S):
+        items = [(k, int(x), int(y), layer) for k, x, y, layer in
+                 re.findall(r'\{ "(\w+)", (-?\d+), (-?\d+), "(\w+)" \}', m.group(5))]
+        out[int(m.group(1))] = (tuple(float(m.group(i)) for i in (2, 3, 4)), items)
+    return out
+
+
 ATLAS, SPR = load_atlas()
 UN = unlocks()
+ERAS = eras()
+assert len(ERAS) == 10, sorted(ERAS)
 assert len(UN) == 100, len(UN)
 
 
@@ -117,10 +130,36 @@ def render(level, graves, kills, assists, deaths, gate=0, page=False):
             else:
                 put(scene, k, x, y, frame=gate if k == 'gate' else 0, alpha=0.75 if k == 'ghost' else 1)
 
+    def draw_eras(layer):
+        for l in sorted(ERAS):
+            if l > level:
+                continue
+            for k, x, y, ly in ERAS[l][1]:
+                if ly != layer:
+                    continue
+                if ly == 'sky' and l != max(e for e in ERAS if e <= level):
+                    continue
+                if k == 'bolt':
+                    if level >= 90:
+                        put(scene, k, 200, y)
+                    continue
+                put(scene, k, x, y, alpha={'aurora': 0.8}.get(k, 1))
+
     draw_layer({'sky'})
+    draw_eras('sky')
     draw_layer({'far'})
-    draw_layer({'fx'} if False else set())
+    draw_eras('far')
+    era = max([l for l in ERAS if l <= level], default=0)
+    if era:
+        mood = ERAS[era][0]
+        top = scene.crop((0, 0, SW * PX, 98 * PX))
+        r, g, b, a = top.split()
+        r = r.point(lambda v: int(v * mood[0]))
+        g = g.point(lambda v: int(v * mood[1]))
+        b = b.point(lambda v: int(v * mood[2]))
+        scene.paste(Image.merge('RGBA', (r, g, b, a)), (0, 0))
     draw_layer({'mid'})
+    draw_eras('mid')
     # the field: big graves in front, then half-size, tiny, and dots
     gd = ImageDraw.Draw(scene)
     lst = sorted(graves, key=lambda g: -(g[1] + g[2] + g[3]))
@@ -284,7 +323,7 @@ def fake(level):
 if __name__ == '__main__':
     import random as _r
     os.makedirs(OUT, exist_ok=True)
-    for level in (2, 10, 25, 50, 100):
+    for level in (2, 10, 20, 25, 30, 40, 50, 60, 70, 80, 90, 100):
         graves, total = fake(level)
         assists = total // 5
         render(level, graves, total - assists, assists, sum(g[3] for g in graves)).save(

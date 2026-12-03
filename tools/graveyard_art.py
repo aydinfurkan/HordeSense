@@ -78,6 +78,13 @@ PAL = {
     '5': (150, 246, 255, 110),  # wisp glow
     '6': (255, 60, 50, 110),    # red glow
     '7': (255, 240, 170, 30),   # faintest glow
+    '8': (80, 255, 170, 80),    # aurora green
+    '9': (110, 210, 255, 60),   # aurora blue
+    '0': (190, 120, 255, 45),   # aurora violet
+    '!': (24, 20, 36, 255),     # far silhouette
+    '@': (40, 34, 56, 255),     # far silhouette, lit
+    '#': (255, 90, 50, 70),     # horizon fire glow
+    '$': (255, 60, 40, 35),     # horizon fire glow, faint
 }
 
 SPRITES = {}   # name -> list of frames; frame = list of rows (strings)
@@ -402,6 +409,251 @@ sprite('cl_DRUID', [     # antlered staff with a leaf
     "...nB...",
     "..DDDD..",
 ])
+
+# ----------------------------------------------------------------------
+# Eras: a big set piece every 10 levels
+# ----------------------------------------------------------------------
+def far_crosses():
+    rnd = random.Random(10)
+    c = Canvas(100, 16)
+    c.rect(0, 14, 99, 15, '!')
+    x = 2
+    while x < 97:
+        h = rnd.randint(5, 11)
+        kind = rnd.random()
+        if kind < 0.6:                    # cross
+            c.rect(x, 14 - h, x, 13, '!')
+            c.rect(x - 1, 14 - h + 2, x + 1, 14 - h + 2, '!')
+            c.px(x, 14 - h, '@')
+        else:                             # stone
+            c.rect(x - 1, 14 - h + 3, x + 1, 13, '!')
+            c.px(x, 14 - h + 2, '!')
+            c.px(x - 1, 14 - h + 3, '@')
+        x += rnd.randint(3, 6)
+    return c.rows()
+
+
+def castle():
+    c = Canvas(72, 46)
+    rnd = random.Random(20)
+    def tower(x0, x1, top, broken):
+        c.rect(x0, top, x1, 45, '!')
+        for x in range(x0, x1 + 1, 3):     # crenellations
+            c.rect(x, top - 2, x + 1, top - 1, '!')
+        if broken:
+            for x in range(x0, x1 + 1):
+                for y in range(top - 2, top + rnd.randint(0, 6)):
+                    c.px(x, y, '.')
+        for y in range(top, 46):
+            c.px(x0, y, '@')
+    tower(4, 15, 6, False)
+    tower(50, 62, 14, True)
+    c.rect(15, 22, 50, 45, '!')            # wall
+    for x in range(15, 51, 3):
+        c.rect(x, 20, x + 1, 21, '!')
+    for x in range(28, 40):                # a breach in the wall
+        for y in range(20, 22 + abs(x - 34) // 1 * 0 + (6 - abs(x - 34))):
+            c.px(x, y, '.')
+    c.rect(8, 12, 9, 14, 'o')              # windows, one still lit
+    c.rect(8, 22, 9, 24, '@')
+    c.rect(55, 24, 56, 26, '@')
+    c.rect(22, 30, 24, 34, '@')
+    c.rect(64, 36, 71, 45, '!')            # rubble
+    c.px(66, 35, '!')
+    c.px(69, 34, '!')
+    return c.rows()
+
+
+def aurora():
+    w, h = 220, 40
+    c = Canvas(w, h)
+    for x in range(w):
+        if math.sin(x / 5.0) + math.sin(x / 13.0) < -1.6:
+            continue
+        cy = 22 + 7 * math.sin(x / 26.0) + 3 * math.sin(x / 8.5)
+        fade = min(1.0, x / 30.0, (w - 1 - x) / 30.0)
+        if fade < 0.5 and (x % 3 == 0 or (fade < 0.25 and x % 2)):
+            continue
+        ray = 6 + 10 * abs(math.sin(x / 3.1)) * abs(math.sin(x / 17.0))   # tall rays rise from the band
+        top = int(cy - ray)
+        for y in range(max(0, top), min(h, int(cy) + 4)):
+            d = y - cy
+            ch = '8' if d > -2 else ('9' if d > -8 else '0')
+            c.px(x, y, ch)
+    return c.rows()
+
+
+def dragon():
+    c = Canvas(112, 34)
+    # spine: a long sagging curve from the tail (left) to the neck (right)
+    pts = []
+    for x in range(4, 92):
+        y = int(24 - 10 * math.sin((x - 4) / 88.0 * math.pi) + (3 if x < 20 else 0) * (20 - x) / 20.0)
+        pts.append((x, y))
+    for i, (x, y) in enumerate(pts):
+        c.px(x, y, 'e' if i % 3 else 'E')
+        if i % 3 == 0:
+            c.px(x, y - 1, 'e')
+    # ribs hanging from the middle of the spine
+    for x in range(30, 70, 4):
+        y0 = dict(pts)[x]
+        for k in range(1, 12 - abs(x - 50) // 4):
+            c.px(x + (1 if k > 6 else 0), y0 + k, 'e' if k % 4 else 'E')
+    # legs, folded on the ground
+    for x0 in (28, 66):
+        for k in range(6):
+            c.px(x0 - k, 30 - k // 2, 'E')
+        c.rect(x0 - 7, 32, x0 + 1, 32, 'e')
+    # neck rising to the skull
+    for k in range(10):
+        c.px(92 + k, 24 - int(k * 1.1), 'e')
+    sk = ["..eee.......",
+          ".eeeeeeee...",
+          "eeKeeeeeeeee",
+          "eeeeeEeEeEe.",
+          ".eeeEeEeEe..",
+          "..E...E....."]
+    for y, row in enumerate(sk):
+        for x, ch in enumerate(row):
+            if ch != '.':
+                c.px(99 + x, 9 + y, ch)
+    c.px(100, 8, 'E')                      # horns
+    c.px(99, 7, 'E')
+    c.px(98, 6, 'e')
+    c.rect(0, 33, 111, 33, '.')
+    return c.rows()
+
+
+def comet():
+    c = Canvas(52, 22)
+    for k in range(44):                    # tail toward the upper right
+        x, y = 6 + k, 15 - int(k * 0.32)
+        for dy in range(-2, 3):
+            if abs(dy) * 10 > 44 - k + 4:
+                continue
+            ch = 'c' if (k < 10 and dy == 0) else ('5' if k < 26 and abs(dy) < 2 else '2')
+            if k > 34 and (k + dy) % 2:
+                continue
+            c.px(x, y + dy, ch)
+    c.rect(3, 14, 7, 18, '1')
+    c.rect(4, 15, 6, 17, 'H')
+    c.px(5, 16, 'w')
+    return c.rows()
+
+
+def warbanner(wave):
+    c = Canvas(10, 24)
+    c.rect(1, 0, 1, 23, 'b')
+    c.px(1, 0, 'Y')
+    c.rect(1, 2, 8, 2, 'n')
+    for y in range(3, 19):
+        off = 0
+        if wave:
+            off = 1 if 6 <= y <= 12 else 0
+        for x in range(2, 9):
+            edge = 18 - (2 if x in (4, 5, 6) else 0)
+            if y > edge:
+                continue
+            c.px(x + off, y, 'S' if x in (2, 8) else 's')
+    skull = [".eee.", "eKeKe", "eeeee", ".eEe."]
+    for y, row in enumerate(skull):
+        for x, ch in enumerate(row):
+            if ch != '.':
+                c.px(3 + x + (1 if wave else 0), 7 + y, ch)
+    return c.rows()
+
+
+def brazier(f):
+    c = Canvas(14, 30)
+    flames = [
+        ["....r.....", "...ror..r.", "..royor.ro", ".rowwyorr.", "royywwyor.", ".rywwwyr..", "..oyyyo..."],
+        [".....r....", ".r..ror...", "ror.royor.", ".royywwor.", "rorywwyor.", ".roywwyr..", "..oyyyo..."],
+        ["...r......", "..ror..r..", "..royr.ror", ".royywyor.", "rroywwyorr", ".ryywwwr..", "..oyyyo..."],
+    ][f]
+    for y, row in enumerate(flames):
+        for x, ch in enumerate(row):
+            if ch != '.':
+                c.px(2 + x, y, ch)
+    c.rect(1, 7, 12, 7, 'J')               # bowl
+    c.rect(2, 8, 11, 9, 'I')
+    c.rect(3, 10, 10, 10, 'i')
+    c.rect(6, 11, 7, 26, 'I')              # stand
+    for y in range(11, 27):
+        c.px(6, y, 'J')
+    c.rect(3, 27, 10, 27, 'I')
+    c.rect(2, 28, 11, 29, 'i')
+    return c.rows()
+
+
+def necropolis():
+    c = Canvas(66, 46)
+    # floating rock, an upside-down cone
+    for y in range(26, 46):
+        half = int(28 - (y - 26) * 1.35)
+        for x in range(33 - half, 33 + half):
+            c.px(x, y, '@' if (x + y * 3) % 7 == 0 else '!')
+    # three tiers of a dark ziggurat with green windows
+    for i, (w2, y0, y1) in enumerate(((26, 18, 26), (19, 10, 18), (12, 3, 10))):
+        c.rect(33 - w2, y0, 32 + w2, y1, '!')
+        c.rect(33 - w2, y0, 32 + w2, y0, '@')
+        for x in range(33 - w2 + 3, 33 + w2 - 3, 5):
+            c.px(x, y0 + 3, 'f')
+    c.rect(32, 0, 33, 3, 'F')              # crystal spire
+    c.px(32, 0, 'f')
+    for x in (12, 53):                     # glowing shards dripping from the rock
+        c.px(x, 30, 'F')
+        c.px(x, 31, 'f')
+    return c.rows()
+
+
+def bolt(f):
+    c = Canvas(18, 64)
+    rnd = random.Random(90 + f)
+    x = 9
+    for y in range(64):
+        if y % 6 == 0:
+            x = max(2, min(15, x + rnd.choice((-3, -2, 2, 3))))
+        c.px(x, y, 'H')
+        c.px(x - 1, y, 'c')
+        c.px(x + 1, y, '5')
+        if y in (20, 38) and f == 0:
+            for k in range(1, 8):
+                c.px(x + k, y + k, 'c')
+    return c.rows()
+
+
+def clouds():
+    c = Canvas(170, 22)
+    rnd = random.Random(91)
+    for _ in range(26):
+        cx, cy, r = rnd.randint(8, 162), rnd.randint(7, 13), rnd.randint(5, 9)
+        for y in range(cy - r, cy + r):
+            for x in range(cx - r * 2, cx + r * 2):
+                if ((x - cx) / 2.0) ** 2 + (y - cy) ** 2 < r * r:
+                    c.px(x, y, '@' if y < cy - r + 3 else '!')
+    return c.rows()
+
+
+def horizon():
+    c = Canvas(320, 14)
+    for y in range(14):
+        for x in range(320):
+            if y >= 6 or (x * 7 + y * 13) % (7 - y // 2 + 1) == 0:
+                c.px(x, y, '#' if y > 8 else '$')
+    return c.rows()
+
+
+sprite('far_crosses', far_crosses(), outline=False)
+sprite('castle', castle(), outline=False)
+sprite('aurora', aurora(), outline=False)
+sprite('dragon', dragon())
+sprite('comet', comet(), outline=False)
+sprite('warbanner', warbanner(0), warbanner(1))
+sprite('brazier', brazier(0), brazier(1), brazier(2))
+sprite('necropolis', necropolis(), outline=False)
+sprite('bolt', bolt(0), bolt(1), outline=False)
+sprite('clouds', clouds(), outline=False)
+sprite('horizon', horizon(), outline=False)
 
 # ----------------------------------------------------------------------
 # Animated little things

@@ -155,12 +155,41 @@ local UNLOCKS = {
 }
 GY.UNLOCKS = UNLOCKS
 
+----------------------------------------------------------------------
+-- Every 10th level is an era: a big set piece and a new sky. mood is a
+-- tint over the sky and the far hills; items are { sprite, x, y, layer }.
+----------------------------------------------------------------------
+local ERAS = {
+    [10] = { mood = { 0.86, 0.92, 1 },
+        { "far_crosses", 56, 93, "far" }, { "far_crosses", 264, 93, "far" } },
+    [20] = { mood = { 0.92, 0.82, 1 },
+        { "castle", 34, 95, "far" } },
+    [30] = { mood = { 0.8, 1, 0.94 },
+        { "aurora", 150, 52, "sky" } },
+    [40] = { mood = { 0.82, 0.84, 0.88 },
+        { "dragon", 206, 95, "far" } },
+    [50] = { mood = { 1, 0.86, 0.72 },
+        { "comet", 168, 26, "sky" } },
+    [60] = { mood = { 0.96, 0.84, 0.74 },
+        { "warbanner", 22, 97, "mid" }, { "warbanner", 62, 97, "mid" }, { "warbanner", 108, 97, "mid" },
+        { "warbanner", 212, 97, "mid" }, { "warbanner", 258, 97, "mid" }, { "warbanner", 298, 97, "mid" } },
+    [70] = { mood = { 1, 0.8, 0.62 },
+        { "brazier", 128, 101, "mid" }, { "brazier", 192, 101, "mid" } },
+    [80] = { mood = { 0.74, 0.8, 1 },
+        { "necropolis", 62, 58, "sky" } },
+    [90] = { mood = { 0.68, 0.7, 0.86 },
+        { "clouds", 85, 20, "sky" }, { "clouds", 240, 18, "sky" }, { "bolt", 120, 80, "sky" } },
+    [100] = { mood = { 1, 0.55, 0.52 },
+        { "horizon", 160, 97, "far" } },
+}
+GY.ERAS = ERAS
+
 -- per sprite: seconds per animation frame (and frame order if not 1..n)
 local ANIM = {
     candle = { 0.12 }, torch = { 0.1 }, lantern = { 0.7 }, pumpkin = { 0.9 },
     cauldron = { 0.22 }, bat = { 0.12 }, wisp = { 0.25 }, ghost = { 0.45 },
     nemesis = { 0.4 }, hand = { 0.6 }, banner = { 0.4 }, chapel = { 1.6 },
-    belltower = { 0.35 },
+    belltower = { 0.35 }, warbanner = { 0.5 }, brazier = { 0.1 },
 }
 
 ----------------------------------------------------------------------
@@ -1089,9 +1118,65 @@ local function Decorate(level)
                 end
                 made[1] = t
             end
+            local era = ERAS[l]
+            if era then
+                for _, it in ipairs(era) do
+                    local name, ex, ey, el = it[1], it[2], it[3], it[4]
+                    local t
+                    if el == "sky" then
+                        t = Sprite(scene, scene, name, ex, ey, "BACKGROUND", name == "clouds" and 1 or 0)
+                    elseif el == "far" then
+                        t = Sprite(scene, scene, name, ex, ey, "BORDER", name == "horizon" and -1 or 1)
+                    else
+                        t = Sprite(scene, scene, name, ex, ey, "ARTWORK", 2)
+                    end
+                    if ANIM[name] or name == "aurora" or name == "necropolis" or name == "comet"
+                        or name == "bolt" or name == "clouds" then
+                        AddAnimated(t, name, ex, ey)
+                    end
+                    if name == "bolt" then t:Hide() end
+                    made[#made + 1] = t
+                end
+            end
             placed[l] = made
         end
     end
+end
+
+-- the sky's mood: the newest era already on show; it blends in slowly
+local function EraOf(level)
+    local best = 0
+    for l = 10, level, 10 do
+        local shown = true
+        for _, t in ipairs(placed[l] or {}) do
+            if t.revealAt then shown = false end
+        end
+        if shown then best = l end
+    end
+    return best
+end
+function GY.ApplyMood(level)
+    local cur = EraOf(level)
+    -- sky pieces belong to the current era only, so the skies don't pile up
+    for l, e in pairs(ERAS) do
+        for i, it in ipairs(e) do
+            local t = placed[l] and placed[l][#placed[l] - #e + i]
+            if t and it[4] == "sky" and not t.revealAt then
+                if it[1] == "bolt" then t.off = l ~= cur
+                else t:SetShown(l == cur and l <= level) end
+            end
+        end
+    end
+    local era = ERAS[cur]
+    ui.moodTo = era and era.mood or { 1, 1, 1 }
+    if not ui.moodNow then ui.moodNow = { ui.moodTo[1], ui.moodTo[2], ui.moodTo[3] } end
+end
+local function MoodStep(elapsed)
+    local to, now = ui.moodTo, ui.moodNow
+    if not to or not now then return end
+    local k = math.min(1, elapsed * 0.8)
+    for i = 1, 3 do now[i] = now[i] + (to[i] - now[i]) * k end
+    ui.mood:SetVertexColor(now[1], now[2], now[3])
 end
 
 local function Header()
@@ -1113,7 +1198,8 @@ local function Header()
     for l, made in pairs(placed) do
         for _, t in ipairs(made) do
             if t ~= ui.moon then
-                t:SetShown(l <= level and t.kind ~= "shooting" and not (t.revealAt and t.revealAt > GetTime()))
+                t:SetShown(l <= level and t.kind ~= "shooting" and t.kind ~= "bolt"
+                    and not (t.revealAt and t.revealAt > GetTime()))
             end
         end
     end
@@ -1132,6 +1218,8 @@ local function Header()
         if level > seen then GY.Reveal(seen + 1, level) end
         db.gySeen = math.max(seen, level)
     end
+    if GY.visit or GY.test then ui.moodNow = nil end
+    GY.ApplyMood(level)
 end
 
 -- A surprise: decorations unlocked since you last looked appear one by
@@ -1144,6 +1232,7 @@ local function FlashParts()
     return f
 end
 function GY.Reveal(from, to)
+    from = math.max(from, to - 9)   -- after a long time away, only the newest ten get the show
     local now = GetTime()
     local k = 0
     for l = from, to do
@@ -1158,7 +1247,13 @@ function GY.Reveal(from, to)
             for _, t in ipairs(made) do
                 if t ~= ui.moon then t.revealAt = at t:Hide() end
             end
-            reveals[#reveals + 1] = { at = at, made = made, x = x, y = y - 8, first = k == 1 }
+            if ERAS[l] then   -- a new era: a longer pause, then the whole sky changes
+                at = at + 0.6
+                local it = ERAS[l][1]
+                x, y = it[2], it[3] - 10
+                k = k + 1
+            end
+            reveals[#reveals + 1] = { at = at, made = made, x = x, y = y - 8, first = k == 1, era = ERAS[l] and l }
         end
     end
 end
@@ -1173,9 +1268,14 @@ local function RunReveals(now)
                 r.fx = table.remove(GY.flashPool or {}) or FlashParts()
                 for _, t in ipairs(r.made) do
                     t.revealAt = nil
-                    if t ~= ui.moon and t.kind ~= "shooting" then t:Show() end
+                    if t ~= ui.moon and t.kind ~= "shooting" and t.kind ~= "bolt" then t:Show() end
                 end
                 if r.first then PlaySound(888, "Master") end
+                if r.era then
+                    if not r.first then PlaySound(888, "Master") end
+                    ui.flash.t = 0
+                    GY.ApplyMood(GY.shownLevel or r.era)
+                end
             end
             local p = math.min(1, dt / 0.9)
             for _, t in ipairs(r.made) do
@@ -1211,7 +1311,22 @@ local function Animate(self, elapsed)
     GateStep(elapsed)
     local t = GetTime()
     for _, a in ipairs(animated) do
-        if a:IsShown() or a.kind == "shooting" then
+        if a.kind == "bolt" then
+            local c = (t + a.phase) % 6.5
+            if c < 0.35 and GY.shownLevel and GY.shownLevel >= 90 and not a.revealAt and not a.off then
+                local n = math.floor((t + a.phase) / 6.5)
+                if a.strike ~= n then
+                    a.strike = n
+                    Place(a, scene, 40 + (n * 97) % 240, a.ay)
+                    ui.flash.t = ui.flash.t or 0.9
+                end
+                local f = (c < 0.12 or c > 0.24) and 1 or 2
+                if f ~= a.frame then a.frame = f SetFrame(a, "bolt", f) end
+                a:Show()
+            else
+                a:Hide()
+            end
+        elseif a:IsShown() or a.kind == "shooting" then
             local kind, ph = a.kind, a.phase
             local an = ANIM[kind]
             local frames = #ART.sprites[a.sprite]
@@ -1248,6 +1363,15 @@ local function Animate(self, elapsed)
             elseif kind == "fog" then
                 local x = (a.ax + t * a.speed) % (a.tile * 5) - a.tile
                 Place(a, back, x + a.tile / 2, a.ay)
+            elseif kind == "aurora" then
+                Place(a, scene, a.ax + math.sin(t * 0.15 + ph) * 4, a.ay)
+                a:SetAlpha(0.55 + 0.3 * math.sin(t * 0.7 + ph) + 0.15 * math.sin(t * 2.3))
+            elseif kind == "necropolis" then
+                Place(a, scene, a.ax, a.ay + math.sin(t * 0.6 + ph) * 2.5)
+            elseif kind == "comet" then
+                a:SetAlpha(0.8 + 0.2 * math.sin(t * 3 + ph))
+            elseif kind == "clouds" then
+                Place(a, scene, a.ax + math.sin(t * 0.05 + ph) * 12, a.ay)
             elseif kind == "shooting" then
                 local c = (t + ph) % a.every
                 if c < 1 and GY.shownLevel and GY.shownLevel >= 58 then
@@ -1261,6 +1385,14 @@ local function Animate(self, elapsed)
         end
     end
     ui.moonGlow:SetAlpha(0.55 + 0.2 * math.sin(t * 0.9))
+    MoodStep(elapsed)
+    if ui.flash.t then   -- era reveal: the whole scene flashes white
+        ui.flash.t = ui.flash.t + elapsed
+        local a = math.max(0, 0.85 - ui.flash.t * 0.6)
+        ui.flash:SetAlpha(a)
+        ui.flash:SetShown(a > 0)
+        if a <= 0 then ui.flash.t = nil end
+    end
     if #reveals > 0 then RunReveals(t) end
     if ui.tab ~= 1 then return end
     -- big graves: nemesis ghosts bob, hovered graves lift, new graves rise
@@ -1455,6 +1587,16 @@ local function Build()
     ui.moonGlow:SetSize(ART.sprites.glow.w * PX * 2, ART.sprites.glow.h * PX * 2)
     ui.moonGlow:SetPoint("CENTER", scene, "TOPLEFT", 262 * PX, -21 * PX)
     ui.moon = Sprite(scene, scene, "moon", 262, 32, "BACKGROUND", -6)
+    -- the era's mood: a tint over the sky and the far hills
+    ui.mood = scene:CreateTexture(nil, "BORDER", nil, 7)
+    ui.mood:SetPoint("TOPLEFT")
+    ui.mood:SetPoint("BOTTOMRIGHT", scene, "TOPRIGHT", 0, -98 * PX)
+    ui.mood:SetColorTexture(1, 1, 1, 1)
+    if ui.mood.SetBlendMode then ui.mood:SetBlendMode("MOD") end
+    ui.flash = scene:CreateTexture(nil, "OVERLAY", nil, 7)
+    ui.flash:SetAllPoints()
+    ui.flash:SetColorTexture(1, 1, 1, 1)
+    ui.flash:Hide()
     for _, p in ipairs({ { 20, 12 }, { 64, 30 }, { 104, 8 }, { 142, 26 }, { 186, 36 }, { 214, 8 }, { 300, 30 }, { 236, 52 } }) do
         local t = Sprite(scene, scene, "star", p[1], p[2], "BACKGROUND", -5)
         AddAnimated(t, "star", p[1], p[2])

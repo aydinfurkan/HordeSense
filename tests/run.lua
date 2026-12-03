@@ -258,6 +258,8 @@ assert(HordeSenseDB.gySeen == GY.Level(GY.Total(HordeSenseDB.gyKills, HordeSense
 -- pages, field with a crowd, resize
 slash("test graveyard 80")
 assert(#GY.UNLOCKS == 100)
+-- every 10th level is an era: its set piece shows and the sky takes its mood
+assert(#GY.ERAS[80] >= 1 and GY.ui.moodTo[1] == GY.ERAS[80].mood[1], "era mood")
 -- class emblems beside the big and half-size graves (test players all have a class)
 assert(GY.pools.big[1].emblem:IsShown() and GY.pools.med[1].emblem:IsShown(), "class emblems")
 -- the gate opens under the mouse and shuts again
