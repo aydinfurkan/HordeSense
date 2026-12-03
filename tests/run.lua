@@ -175,7 +175,7 @@ for i = 1, 8 do advance(0.25) GY.Tick() end
 GEV("PLAYER_DEAD") advance(1.1) runTimers(GetTime())
 assert(HordeSenseDB.graves.Huntz.d == 1 and HordeSenseDB.gyDeaths == 1, "death")
 HS.IsTargetingMe = function() return false end
-advance(3)
+advance(7)
 GEV("PLAYER_DEAD") advance(1.1) runTimers(GetTime())
 assert(HordeSenseDB.gyDeaths == 1, "nobody on me: no death recorded")
 -- with a death recap: the killing blow decides, even over who targeted me
@@ -204,6 +204,22 @@ assert(HordeSenseDB.graves.Nearby and HordeSenseDB.graves.Nearby.k == 1, "hk cre
 UnitIsDeadOrGhost = function() return false end
 STUB_UNITS.nameplate3 = nil
 HS._scripts.OnEvent(HS, "NAME_PLATE_UNIT_REMOVED", "nameplate3")
+-- the game's kill event: my killing blow counts, my group's doesn't
+GetPlayerInfoByGUID = function(g) if g == "Player-1-KB" then return "Rogue", "ROGUE", "Orc", "Orc", 2, "Blowme", "" end end
+advance(70)
+GEV("PARTY_KILL", "party1guid", "Player-1-KB")
+assert(not HordeSenseDB.graves.Blowme, "group kill is not mine")
+GEV("PARTY_KILL", "me", "Player-1-KB")
+assert(HordeSenseDB.graves.Blowme and HordeSenseDB.graves.Blowme.k == 1, "killing blow")
+GEV("PARTY_KILL", "me", "Creature-0-1")
+-- two players on me when I die and no recap: no guess
+HS.IsTargetingMe = function(g) return g == "gH" or g == "gN" end
+HS.seen.gN = HS.seen.gN or { name = "Nearby", last = GetTime() }
+local dBefore = HordeSenseDB.gyDeaths
+for i = 1, 8 do advance(0.25) GY.Tick() end
+GEV("PLAYER_DEAD") advance(1.1) runTimers(GetTime())
+assert(HordeSenseDB.gyDeaths == dBefore, "ambiguous: no guess")
+HS.IsTargetingMe = oldTM
 slash("gy debug") slash("gy debug")
 -- level up at 4 kills
 HordeSenseDB.gyKills = 3

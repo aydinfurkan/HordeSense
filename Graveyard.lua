@@ -320,11 +320,8 @@ do
             aliveAt[g] = now
             pending[g] = nil   -- up again: it was Feign Death
             died[g] = nil
-        elseif aliveAt[g] and now - aliveAt[g] < 2 and not died[g] then
-            local mine = targetAt[g] and now - targetAt[g] <= MINE
-            died[g] = { at = now, name = e.name, info = e.details, mine = mine }
-            Debug(("%s died (%s)"):format(e.name, mine and "you had them targeted" or "not your target"))
-            if mine and not pending[g] then pending[g] = { at = now, name = e.name, info = e.details } end
+        elseif aliveAt[g] and now - aliveAt[g] < 2 then
+            GY.Died(g, now)
         end
     end
 
@@ -400,15 +397,40 @@ do
         return { guid = g, name = name, player = g:find("^Player%-") ~= nil, pet = g:find("^Pet%-") ~= nil }
     end
 
-    -- the likely killer: targeting me at the moment I died, longest first
+    -- without a usable death recap: the one enemy player who had me targeted
+    -- in the last 6 seconds. If several did, don't guess.
     function GY.Killer(now)
         now = now or GetTime()
-        local best
+        local one, n = nil, 0
         for _, m in pairs(marks) do
-            if now - m.last <= 2 and (not best or (m.last - m.first) > (best.last - best.first)) then best = m end
+            if now - m.last <= 6 then one, n = m, n + 1 end
         end
-        return best
+        if n == 1 then return one end
+        if n > 1 then Debug(("%d players had you targeted: not guessing"):format(n)) end
     end
+
+    -- a name for a player GUID: our sightings, else the game's player cache
+    local function NameOf(guid)
+        local e = HS.seen[guid]
+        if e and e.name and e.name ~= "?" then return e.name, e.details end
+        if GetPlayerInfoByGUID then
+            local ok, _, _, _, _, _, name = pcall(GetPlayerInfoByGUID, guid)
+            if ok and Usable(name) and type(name) == "string" and name ~= "" then return name end
+        end
+    end
+    GY.NameOf = NameOf
+
+    -- an enemy we know died (UNIT_DIED / UNIT_DEATH, or seen dead)
+    local function Died(g, now)
+        if died[g] then return end
+        local e = HS.seen[g]
+        if not e or e.fake or not e.name or e.name == "?" then return end
+        local mine = targetAt[g] and now - targetAt[g] <= MINE
+        died[g] = { at = now, name = e.name, info = e.details, mine = mine }
+        Debug(("%s died (%s)"):format(e.name, mine and "you had them targeted" or "not your target"))
+        if mine and not pending[g] then pending[g] = { at = now, name = e.name, info = e.details } end
+    end
+    GY.Died = Died
 
     -- "Gorzak dies, honorable kill Rank: Scout (Estimated Honor Points: 12)"
     local patterns = {}
@@ -433,6 +455,9 @@ do
     ev:RegisterEvent("CHAT_MSG_COMBAT_HONOR_GAIN")
     ev:RegisterEvent("PLAYER_PVP_KILLS_CHANGED")
     ev:RegisterEvent("PLAYER_DEAD")
+    -- the game's own kill events (newer engine; the combat log is closed)
+    GY.hasPartyKill = pcall(ev.RegisterEvent, ev, "PARTY_KILL")
+    GY.hasUnitDied = pcall(ev.RegisterEvent, ev, "UNIT_DIED") or pcall(ev.RegisterEvent, ev, "UNIT_DEATH")
     local hks       -- honorable kills this session, as last read
     local function SessionHKs()
         if not GetPVPSessionStats then return nil end
@@ -440,10 +465,27 @@ do
         if ok and Usable(n) and type(n) == "number" then return n end
     end
     local honorAt = 0
-    ev:SetScript("OnEvent", function(_, event, msg)
+    ev:SetScript("OnEvent", function(_, event, msg, arg2)
         local db = DB()
         if not db or not db.gyTrack or not HS.On() then return end
-        if event == "CHAT_MSG_COMBAT_HONOR_GAIN" then
+        if event == "PARTY_KILL" then
+            -- a killing blow by me or my group: attacker GUID, victim GUID
+            local attacker, victim = msg, arg2
+            if not Usable(attacker) or not Usable(victim) or type(victim) ~= "string" then
+                Debug("kill event with hidden names") return
+            end
+            local me, pet = UnitGUID("player"), UnitGUID("pet")
+            local name, info = NameOf(victim)
+            Debug(("kill event: %s by %s"):format(tostring(name or victim),
+                attacker == me and "you" or (attacker == pet and "your pet") or "your group"))
+            if not victim:find("^Player%-") or not name then return end
+            if attacker ~= me and not (Usable(pet) and attacker == pet) then return end
+            pending[victim] = nil
+            if died[victim] then died[victim].counted = true end
+            HS.Safe("graveyard", GY.AddKill, name, info, "killing blow")
+        elseif event == "UNIT_DIED" or event == "UNIT_DEATH" then
+            if Usable(msg) and type(msg) == "string" then Died(msg, GetTime()) end
+        elseif event == "CHAT_MSG_COMBAT_HONOR_GAIN" then
             local name = GY.HonorName(msg)
             Debug("honor message: " .. (name and ("kill of " .. name) or "no name in it"))
             if not name then return end
@@ -498,6 +540,7 @@ do
         HS.Print("graveyard debug " .. (GY.debug and "on" or "off"))
         if not GY.debug then return end
         local function has(v) return v and "|cff55ff55yes|r" or "|cffff5555no|r" end
+        Debug("kill event (PARTY_KILL): " .. has(GY.hasPartyKill) .. ", death event: " .. has(GY.hasUnitDied))
         Debug("death recap API: " .. has((C_DeathRecap and C_DeathRecap.GetRecapEvents) or DeathRecap_GetEvents))
         Debug("honor kill counter: " .. has(SessionHKs()) .. " (" .. tostring(SessionHKs()) .. ")")
         Debug("honor message pattern: " .. (COMBATLOG_HONORGAIN and "from the game" or "English fallback"))
