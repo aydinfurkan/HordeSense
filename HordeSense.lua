@@ -3606,30 +3606,22 @@ end
 HS.InitHistory()
 
 ----------------------------------------------------------------------
--- Death recap: when an enemy player helped kill you, a small panel shows
--- who did it (name, level, class, how much damage each did) while you are
--- dead or a ghost, with a button to put them on the blacklist. The damage
--- comes from the combat log: every hit an enemy player (or their pet) put
--- on you in the last minute before you died.
+-- Death recap: when Horde players kill you, a small panel shows who was
+-- on you (name, level, class, how long they targeted you) while you are
+-- dead or a ghost, with a button to put them on the blacklist.
+-- WoW Forever does not let addons read the combat log (registering for it
+-- is blocked), so this goes by who was targeting you: the player still
+-- targeting you when you died is the likely killer.
 -- Wrapped in a function: the main chunk is at Lua's 200-local limit.
 ----------------------------------------------------------------------
 function HS.InitDeathRecap()
-    local WINDOW = 60      -- seconds of damage before death that count
-    local MAX_HITS = 300
+    local WINDOW = 20      -- seconds before death that count
+    local AT_DEATH = 2     -- targeting you this close to death = "until death"
     local MAX_ROWS = 5
     local W = 310
-    local band = bit and bit.band or function(a, b) return a % (b + b) >= b and b or 0 end
-    local HOSTILE = COMBATLOG_OBJECT_REACTION_HOSTILE or 0x40
-    local PLAYER = COMBATLOG_OBJECT_TYPE_PLAYER or 0x400
-    local PET = (COMBATLOG_OBJECT_TYPE_PET or 0x1000)
-    local GUARDIAN = (COMBATLOG_OBJECT_TYPE_GUARDIAN or 0x2000)
-    local BY_PLAYER = COMBATLOG_OBJECT_CONTROL_PLAYER or 0x100
-    local SPELLISH = { SPELL_DAMAGE = true, SPELL_PERIODIC_DAMAGE = true, RANGE_DAMAGE = true,
-        DAMAGE_SHIELD = true, DAMAGE_SPLIT = true }
 
-    local hits = {}        -- { t, guid, name, pet, amount, overkill, spell }
-    local info = {}        -- guid -> { level, classTag, class }, filled while they hit you
-    local myGUID
+    local marks = {}       -- guid -> { name, first, last }: enemy players targeting me
+    local info = {}        -- guid -> { level, classTag, class }
 
     -- level and class of an enemy: from HordeSense's own sightings, a unit
     -- we can see right now, the game's player cache, or the history
@@ -3652,7 +3644,7 @@ function HS.InitDeathRecap()
         if not i.level then
             for _, u in ipairs(UNITS) do
                 local ok, g = pcall(UnitGUID, u)
-                if ok and g == guid then i.level = UnitLevel(u) break end
+                if ok and Usable(g) and g == guid then i.level = UnitLevel(u) break end
             end
         end
         if not i.classTag and GetPlayerInfoByGUID then
@@ -3674,66 +3666,54 @@ function HS.InitDeathRecap()
         if i.level and not (Usable(i.level) and i.level ~= 0) then i.level = nil end
     end
 
-    local function OnCombatLog()
-        local _, sub, _, sGUID, sName, sFlags, _, dGUID, _, _, _, a12, a13, _, a15, a16 = CombatLogGetCurrentEventInfo()
-        myGUID = myGUID or UnitGUID("player")
-        if dGUID ~= myGUID or not Usable(sFlags) or not sGUID or not sName then return end
-        if band(sFlags, HOSTILE) == 0 then return end
-        local isPlayer = band(sFlags, PLAYER) ~= 0
-        local isPet = not isPlayer and band(sFlags, BY_PLAYER) ~= 0
-            and (band(sFlags, PET) ~= 0 or band(sFlags, GUARDIAN) ~= 0)
-        if not isPlayer and not isPet then return end
-        local amount, overkill, spell
-        if sub == "SWING_DAMAGE" then
-            amount, overkill, spell = a12, a13, "Melee"
-        elseif SPELLISH[sub] then
-            amount, overkill, spell = a15, a16, a13
-        else
-            return
+    -- a Horde player is targeting me right now (from the targeted-by check)
+    function HS.DRMark(guid, name, now)
+        now = now or GetTime()
+        local m = marks[guid]
+        if not m or now - m.last > 5 then
+            m = { name = name, first = now }   -- a new stretch of targeting me
+            marks[guid] = m
         end
-        if not Usable(amount) or type(amount) ~= "number" or amount <= 0 then return end
+        m.last = now
+        m.name = name or m.name
+        Learn(guid, m.name)
+    end
+    local function Tick()
+        if not db or not db.deathRecap or not HS.IsTargetingMe then return end
         local now = GetTime()
-        hits[#hits + 1] = { t = now, guid = sGUID, name = sName, pet = isPet or nil, amount = amount,
-            overkill = (Usable(overkill) and type(overkill) == "number" and overkill > 0) and overkill or nil,
-            spell = Usable(spell) and spell or nil }
-        if isPlayer then Learn(sGUID, sName) end
-        -- forget old hits
-        local cut = now - WINDOW
-        if #hits > MAX_HITS or hits[1].t < cut then
-            local kept = {}
-            for _, h in ipairs(hits) do if h.t >= cut then kept[#kept + 1] = h end end
-            if #kept > MAX_HITS then for k = 1, #kept - MAX_HITS do table.remove(kept, 1) end end
-            hits = kept
+        for g, e in pairs(seen) do
+            if not e.fake and e.name and HS.IsTargetingMe(g) then HS.DRMark(g, e.name, now) end
+        end
+        for g, m in pairs(marks) do
+            if now - m.last > WINDOW * 3 then marks[g] = nil info[g] = nil end
         end
     end
+    C_Timer.NewTicker(0.25, function() Safe("death recap", Tick) end)
 
-    -- the recap of the hits in the last WINDOW seconds, or nil
+    -- the recap: players who targeted me in the last WINDOW seconds, or nil
     function HS.BuildDeathRecap(now)
         now = now or GetTime()
-        local byGuid, list, total, kb, last = {}, {}, 0, nil, nil
-        for _, h in ipairs(hits) do
-            if h.t >= now - WINDOW and h.t <= now + 1 then
-                local e = byGuid[h.guid]
-                if not e then
-                    local i = info[h.guid] or {}
-                    e = { name = h.name, pet = h.pet, damage = 0, level = i.level, classTag = i.classTag, class = i.class }
-                    byGuid[h.guid] = e
-                    list[#list + 1] = e
-                end
-                e.damage = e.damage + h.amount
-                total = total + h.amount
-                if h.overkill then kb = h end
-                last = h
+        local list = {}
+        for g, m in pairs(marks) do
+            if m.last >= now - WINDOW then
+                local i = info[g] or {}
+                list[#list + 1] = { name = m.name, level = i.level, classTag = i.classTag, class = i.class,
+                    secs = math.max(1, math.floor(m.last - m.first + 0.5)),
+                    ago = math.max(0, math.floor(now - m.last + 0.5)) }
             end
         end
         if #list == 0 then return nil end
-        -- no overkill hit: count the last hit if it landed right before death
-        if not kb and last and now - last.t <= 2 then kb = last end
-        table.sort(list, function(a, b) return a.damage > b.damage end)
+        -- still on me at death first, then the one who was on me longest
+        table.sort(list, function(a, b)
+            local da, db_ = a.ago <= AT_DEATH, b.ago <= AT_DEATH
+            if da ~= db_ then return da end
+            if a.secs ~= b.secs then return a.secs > b.secs end
+            return a.ago < b.ago
+        end)
         local zone = GetZoneText and GetZoneText()
         return {
-            t = time(), zone = (Usable(zone) and zone ~= "") and zone or nil, total = total, enemies = list,
-            killer = kb and kb.name, killerPet = kb and kb.pet, spell = kb and kb.spell, blow = kb and kb.amount,
+            t = time(), zone = (Usable(zone) and zone ~= "") and zone or nil, enemies = list,
+            killer = (list[1].ago <= AT_DEATH) and list[1].name or nil,
         }
     end
 
@@ -3790,20 +3770,6 @@ function HS.InitDeathRecap()
     foot:SetPoint("BOTTOMRIGHT", -10, 8)
     foot:SetJustifyH("LEFT")
 
-    local function Num(n)
-        n = math.floor(n + 0.5)
-        if BreakUpLargeNumbers then
-            local ok, s = pcall(BreakUpLargeNumbers, n)
-            if ok and s then return s end
-        end
-        local s = tostring(n)
-        while true do
-            local r, k = s:gsub("^(-?%d+)(%d%d%d)", "%1,%2")
-            s = r
-            if k == 0 then return s end
-        end
-    end
-
     local rows = {}
     HS.deathRows = rows
     local function Row(i)
@@ -3855,46 +3821,37 @@ function HS.InitDeathRecap()
         local killer
         for _, e in ipairs(d.enemies) do if e.name == d.killer then killer = e break end end
         if killer then
-            title:SetText("Killed by " .. Named(killer) .. (killer.pet and " |cffaaaaaa(pet)|r" or ""))
+            title:SetText("Killed by " .. Named(killer) .. "|cffaaaaaa?|r")
         else
-            title:SetText("Enemy players hit you")
+            title:SetText("Horde players on you")
         end
         local bits = {}
-        if killer and d.spell then bits[#bits + 1] = ("%s for %s"):format(d.spell, Num(d.blow or 0)) end
         if d.zone then bits[#bits + 1] = d.zone end
         bits[#bits + 1] = date("%H:%M", d.t)
         sub:SetText(table.concat(bits, "  ·  "))
         local n = math.min(#d.enemies, MAX_ROWS)
-        local top = d.enemies[1] and d.enemies[1].damage or 1
+        local top = 1
+        for i = 1, n do top = math.max(top, d.enemies[i].secs or 1) end
         for i = 1, n do
             local e, r = d.enemies[i], Row(i)
             local c = ColorOf(e)
             r.fill:SetVertexColor(c.r, c.g, c.b, 0.22)
-            r.fill:SetWidth(math.max(1, (W - 20) * e.damage / math.max(top, 1)))
-            local extra
-            if e.pet then
-                extra = "pet"
-            else
-                local lv = e.level and ((e.level > 0) and tostring(e.level) or "??")
-                extra = table.concat({ lv or "", e.class or "" }, " "):match("^%s*(.-)%s*$")
-            end
+            r.fill:SetWidth(math.max(1, (W - 20) * (e.secs or 1) / top))
+            local lv = e.level and ((e.level > 0) and tostring(e.level) or "??")
+            local extra = table.concat({ lv or "", e.class or "" }, " "):match("^%s*(.-)%s*$")
             r.who:SetText(Named(e) .. (extra ~= "" and ("  |cffaaaaaa" .. extra .. "|r") or ""))
-            r.dmg:SetText(("%s |cffaaaaaa%d%%|r"):format(Num(e.damage), math.floor(100 * e.damage / math.max(d.total, 1) + 0.5)))
-            if e.pet then
-                r.name = nil
-                r.btn:Hide()
-            else
-                r.name = e.name
-                r.hint = ("killed me%s, %s"):format(d.zone and (" in " .. d.zone) or "", date("%b %d", d.t))
-                r.btn:SetText(HS.IsKos(e.name) and "Listed" or "Blacklist")
-                r.btn:Show()
-            end
+            r.dmg:SetText((e.ago or 0) <= AT_DEATH and ("%ds|cffaaaaaa, to the end|r"):format(e.secs or 1)
+                or ("%ds|cffaaaaaa, %ds before|r"):format(e.secs or 1, e.ago or 0))
+            r.name = e.name
+            r.hint = ("killed me%s, %s"):format(d.zone and (" in " .. d.zone) or "", date("%b %d", d.t))
+            r.btn:SetText(HS.IsKos(e.name) and "Listed" or "Blacklist")
+            r.btn:Show()
             r:Show()
         end
         for i = n + 1, #rows do rows[i]:Hide() end
         local more = #d.enemies - n
-        foot:SetText(("Damage from enemy players in the last minute: %s%s"):format(
-            Num(d.total), more > 0 and ("  (+%d more)"):format(more) or ""))
+        foot:SetText(("Who targeted you and for how long%s"):format(
+            more > 0 and ("  (+%d more)"):format(more) or ""))
         HS.drRows = n
         f:SetHeight(50 + n * 24 + 22 + (HS.drEdit and HS.drEdit:IsShown() and 30 or 0))
     end
@@ -3958,32 +3915,27 @@ function HS.InitDeathRecap()
 
     -- /hs test death: a made-up recap
     function HS.RunDeathTest()
-        local c = RAID_CLASS_COLORS
         HS.ShowDeathRecap({
-            t = time(), zone = GetZoneText and GetZoneText() or "The Barrens", total = 3480,
-            killer = "Testgorzak", spell = "Eviscerate", blow = 1210, test = true,
+            t = time(), zone = GetZoneText and GetZoneText() or "The Barrens", killer = "Testgorzak", test = true,
             enemies = {
-                { name = "Testgorzak", level = 60, class = "Rogue", classTag = "ROGUE", damage = 2140 },
-                { name = "Testzul", level = 58, class = "Shaman", classTag = "SHAMAN", damage = 980 },
-                { name = "Wolf", pet = true, damage = 360 },
+                { name = "Testgorzak", level = 60, class = "Rogue", classTag = "ROGUE", secs = 9, ago = 0 },
+                { name = "Testzul", level = 58, class = "Shaman", classTag = "SHAMAN", secs = 6, ago = 0 },
+                { name = "Testgrul", level = 49, class = "Hunter", classTag = "HUNTER", secs = 3, ago = 7 },
             },
         })
     end
 
     local ev = CreateFrame("Frame")
     HS.deathEvents = ev
-    ev:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
     ev:RegisterEvent("PLAYER_DEAD")
     ev:RegisterEvent("PLAYER_ALIVE")
     ev:RegisterEvent("PLAYER_UNGHOST")
     ev:RegisterEvent("PLAYER_ENTERING_WORLD")
     ev:SetScript("OnEvent", function(_, event)
         if not db then return end
-        if event == "COMBAT_LOG_EVENT_UNFILTERED" then
-            if CombatLogGetCurrentEventInfo then Safe("death recap", OnCombatLog) end
-        elseif event == "PLAYER_DEAD" then
+        if event == "PLAYER_DEAD" then
             local d = HS.BuildDeathRecap()
-            wipe(hits)
+            wipe(marks)
             if d then db.lastDeath = d end
             if d and db.deathRecap and HS.On() then HS.ShowDeathRecap(d) end
         elseif event == "PLAYER_ENTERING_WORLD" then

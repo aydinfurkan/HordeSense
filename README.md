@@ -44,7 +44,7 @@ Keep a list of Horde players you never want to miss:
 
 ## Who killed me
 
-When enemy players kill you, a small panel opens while you are dead or a ghost: "Killed by Gorzak", the spell and hit that finished you, the zone and time, and a row for each enemy player (and pet) who hit you in the last minute with their level, class and how much damage they did. Each player row has a Blacklist button that opens the note box with "killed me in <zone>, <date>" filled in. The panel closes when you are alive again, or with its X, and you can drag it. Turn it off with "Show who killed me when I die" in the options; the Test button there (or `/hs test death`) shows a sample.
+When Horde players kill you, a small panel opens while you are dead or a ghost: "Killed by Gorzak?", the zone and time, and a row for each Horde player who was targeting you in the last 20 seconds, with their level, class and how long they were on you. WoW Forever doesn't let addons read the combat log, so there are no damage numbers: the player still targeting you when you died is shown as the likely killer. Each row has a Blacklist button that opens a note box in the panel with "killed me in <zone>, <date>" filled in. The panel closes when you are alive again, or with its X, and you can drag it. Turn it off with "Show who killed me when I die" in the options; the Test button there (or `/hs test death`) shows a sample.
 
 ## History
 

@@ -134,25 +134,19 @@ slash("test history") assert(#HordeSenseDB.history == math.min(1000, hn + 70))
 slash("test history")
 for _, h in ipairs(HordeSenseDB.history) do assert(not h.test) end
 print("TEST DATA OK")
--- death recap: enemy players' hits from the combat log, shown on death
+-- death recap: who was targeting me when I died (no combat log on this client)
 assert(HordeSenseDB.deathRecap == true)
-local CL
-function CombatLogGetCurrentEventInfo() return unpack(CL, 1, 16) end
 local dr = HS.deathFrame
 local function DR_EVENTS(_, e) HS.deathEvents._scripts.OnEvent(HS.deathEvents, e) end
 local DR_ROWS = HS.deathRows
-local function cl(...) CL = { ... } DR_EVENTS(dr, "COMBAT_LOG_EVENT_UNFILTERED") end
-local ENEMY, PETF, MOB = 0x548, 0x1148, 0xa48
-cl(1, "SWING_DAMAGE", false, "gA", "Gorzak", ENEMY, 0, "me", "Me", 0x511, 0, 300, -1)
-cl(1, "SPELL_DAMAGE", false, "gB", "Zul", ENEMY, 0, "me", "Me", 0x511, 0, 403, "Lightning Bolt", 8, 500, -1)
-cl(1, "SWING_DAMAGE", false, "pW", "Wolf", PETF, 0, "me", "Me", 0x511, 0, 100, -1)
-cl(1, "SWING_DAMAGE", false, "m1", "Kobold", MOB, 0, "me", "Me", 0x511, 0, 999, -1)   -- a mob: ignored
-cl(1, "SPELL_DAMAGE", false, "gA", "Gorzak", ENEMY, 0, "them", "Them", 0x548, 0, 1, "Eviscerate", 1, 999, -1) -- not me
-advance(1)
-cl(1, "SPELL_DAMAGE", false, "gA", "Gorzak", ENEMY, 0, "me", "Me", 0x511, 0, 2098, "Eviscerate", 1, 900, 120)
-local d = HS.BuildDeathRecap()
-assert(d and d.killer == "Gorzak" and d.spell == "Eviscerate" and d.total == 1800, d and d.total)
-assert(#d.enemies == 3 and d.enemies[1].name == "Gorzak" and d.enemies[1].damage == 1200 and d.enemies[3].pet)
+local t0 = GetTime()
+for k = 0, 8 do HS.DRMark("gA", "Gorzak", t0 + k) end      -- on me 8 s, to the end
+for k = 0, 3 do HS.DRMark("gB", "Zul", t0 + 2 + k) end     -- 3 s, stopped 3 s before
+HS.DRMark("gC", "Old", t0 - 40)                              -- too long ago
+advance(8)
+local d = HS.BuildDeathRecap(t0 + 8)
+assert(d and d.killer == "Gorzak" and #d.enemies == 2, d and #d.enemies)
+assert(d.enemies[1].secs == 8 and d.enemies[1].ago == 0 and d.enemies[2].name == "Zul" and d.enemies[2].ago == 3)
 DR_EVENTS(dr, "PLAYER_DEAD")
 assert(dr:IsShown() and HordeSenseDB.lastDeath.killer == "Gorzak")
 POPUPS = {}
@@ -163,23 +157,22 @@ assert(#POPUPS == 0 and HS.drEdit:IsShown() and HS.drBox:GetText():find("killed 
 HS.drBox:SetText("ganked me")
 HS.drBox._scripts.OnEnterPressed(HS.drBox)
 assert(HordeSenseDB.blacklist.Gorzak.note == "ganked me" and not HS.drEdit:IsShown())
-assert(not DR_ROWS[3].btn:IsShown(), "no button for a pet")
 -- ghost: stays; alive: hides
 UnitIsDeadOrGhost = function() return true end
 DR_EVENTS(dr, "PLAYER_ALIVE") assert(dr:IsShown())
 UnitIsDeadOrGhost = function() return false end
 DR_EVENTS(dr, "PLAYER_UNGHOST") assert(not dr:IsShown())
--- a death with no enemy players around: no panel, hits from before were cleared
+-- a death with no enemy players around: no panel, marks from before were cleared
 advance(5)
 DR_EVENTS(dr, "PLAYER_DEAD") assert(not dr:IsShown())
 -- setting off: no panel
 HordeSenseDB.deathRecap = false
-cl(1, "SWING_DAMAGE", false, "gA", "Gorzak", ENEMY, 0, "me", "Me", 0x511, 0, 300, 5)
+HS.DRMark("gA", "Gorzak")
 DR_EVENTS(dr, "PLAYER_DEAD") assert(not dr:IsShown())
 HordeSenseDB.deathRecap = true
 slash("test death") assert(dr:IsShown())
--- hits older than a minute don't count
-cl(1, "SWING_DAMAGE", false, "gA", "Gorzak", ENEMY, 0, "me", "Me", 0x511, 0, 300, -1)
-advance(61)
+-- targeting more than 20 s before death doesn't count
+HS.DRMark("gA", "Gorzak")
+advance(21)
 assert(HS.BuildDeathRecap() == nil)
 print("DEATH RECAP OK")
