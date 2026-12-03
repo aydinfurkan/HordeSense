@@ -327,7 +327,7 @@ function GY.Total(kills, assists) return (kills or 0) + (assists or 0) end
 function GY.AddKill(name, info, how)
     name = HS.BLNorm and HS.BLNorm(name) or name
     local db = GY.Data()
-    if not db or not name or name == "?" then return end
+    if not db or not name or name == "?" or name == UnitName("player") then return end
     local now = GetTime()
     local blow = how == "killing blow"
     local r = recent[name]
@@ -414,6 +414,8 @@ do
     function GY.Tick(now)
         local db = DB()
         if not db or not db.gyTrack or not HS.On() then return end
+        -- nobody around and nothing waiting: nothing to do
+        if next(HS.seen) == nil and next(pending) == nil then return end
         now = now or GetTime()
         local t = UnitGUID("target")
         if Usable(t) and HS.seen[t] then targetAt[t] = now end
@@ -1344,8 +1346,14 @@ end
 local function MoodStep(elapsed)
     local to, now = ui.moodTo, ui.moodNow
     if not to or not now then return end
+    if now.done == to then return end   -- already there
     local k = math.min(1, elapsed * 0.8)
-    for i = 1, 3 do now[i] = now[i] + (to[i] - now[i]) * k end
+    local far = 0
+    for i = 1, 3 do
+        now[i] = now[i] + (to[i] - now[i]) * k
+        far = math.max(far, math.abs(to[i] - now[i]))
+    end
+    if far < 0.002 then now[1], now[2], now[3], now.done = to[1], to[2], to[3], to end
     ui.mood:SetVertexColor(now[1], now[2], now[3])
 end
 
@@ -1370,8 +1378,7 @@ local function Header()
     for l, made in pairs(placed) do
         for _, t in ipairs(made) do
             if t ~= ui.moon then
-                t:SetShown(l <= level and t.kind ~= "shooting" and t.kind ~= "bolt"
-                    and not (t.revealAt and t.revealAt > GetTime()))
+                t:SetShown(l <= level and t.kind ~= "shooting" and t.kind ~= "bolt" and not t.revealAt)
             end
         end
     end
@@ -2051,9 +2058,18 @@ function GY.Payload()
         table.concat(counts, ","))
 end
 
+local answered = {}   -- who asked when: a visit is a few dozen whispers, don't let anyone spam it
 function GY.Answer(to)
     local db = DB()
     if not db then return end
+    local now = GetTime()
+    if answered[to] and now - answered[to] < 30 then return end
+    local busy = 0
+    for n, t in pairs(answered) do
+        if now - t < 10 then busy = busy + 1 elseif now - t > 60 then answered[n] = nil end
+    end
+    if busy >= 3 then return end
+    answered[to] = now
     local faction = db.faction
     if not db.gyShare then
         Whisper(("1;%s;gy;0;1;1;off"):format(faction), to)

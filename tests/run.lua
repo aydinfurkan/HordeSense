@@ -333,6 +333,11 @@ assert(GY.visit and GY.visit.who == "Bob" and GY.visit.graves.Gorzak and GY.visi
 GY.frame._scripts.OnUpdate(GY.frame, 0.05)
 GY.ui.visitBtn._scripts.OnClick(GY.ui.visitBtn)
 assert(not GY.visit)
+-- asking again right away gets nothing (no whisper spam)
+SENT = {}
+HS.OnAddonMessage("HordeSense", "1;Horde;gyq", "WHISPER", "Bob")
+assert(#SENT == 0, "answer rate limit")
+advance(31)
 HordeSenseDB.gyShare = false
 SENT = {}
 HS.OnAddonMessage("HordeSense", "1;Horde;gyq", "WHISPER", "Bob")
