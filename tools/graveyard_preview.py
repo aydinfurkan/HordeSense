@@ -239,13 +239,6 @@ def render(level, graves, kills, assists, deaths, gate=0, page=False):
     d.rectangle((bx, by, bx + 41, by + 41), fill=(242, 191, 51, 255))
     d.rectangle((bx + 2, by + 2, bx + 39, by + 39), fill=(82, 51, 13, 255))
     text(d, (bx + 21, by + 21), str(level), 20, (255, 220, 90, 255), 'mm')
-    total = kills + assists
-    lo, hi = (0 if level == 1 else level * level), (level + 1) ** 2
-    lit = 20 if level >= 100 else int((total - lo) / (hi - lo) * 20)
-    for i in range(20):
-        c = (242, 191, 51) if i < lit else (46, 41, 61)
-        y0 = HEAD + EDGE - 9
-        d.rectangle((EDGE + 8 + i * 7, y0, EDGE + 8 + i * 7 + 5, y0 + 3), fill=c + (255,))
     cy = by + 21
     for i, (sprite, num, col) in enumerate((('skulls', kills, (102, 255, 102)), ('nemesis', deaths, (255, 90, 90)),
                                              ('hand', assists, (166, 230, 166)))):

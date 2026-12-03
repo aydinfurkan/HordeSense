@@ -1115,17 +1115,6 @@ local function Header()
     ui.assists.num:SetText(assists)
     ui.deaths.num:SetText(deaths)
     ui.kda:SetText(("%.1f"):format((kills + assists) / math.max(1, deaths)))
-    local segs = #ui.segs
-    local lit = segs
-    if level < MAX_LEVEL then
-        local lo, hi = GY.KillsFor(level), GY.KillsFor(level + 1)
-        if level == 1 then lo = 0 end
-        lit = math.floor((total - lo) / (hi - lo) * segs + 1e-6)
-    end
-    for i = 1, segs do
-        if i <= lit then ui.segs[i]:SetColorTexture(0.95, 0.75, 0.2)
-        else ui.segs[i]:SetColorTexture(0.18, 0.16, 0.24) end
-    end
     Decorate(level)
     -- decorations above the current level (after test mode or a visit) hide again
     for l, made in pairs(placed) do
@@ -1389,7 +1378,7 @@ local function Build()
     Box(win, PX * 2, 0.16, 0.13, 0.22, "BACKGROUND", -6)
     Box(win, PX * 3, 0.1, 0.08, 0.14, "BACKGROUND", -5)
 
-    -- header: level badge, title, totals, progress
+    -- header: level badge and the score
     local badge2 = win:CreateTexture(nil, "ARTWORK", nil, -2)
     badge2:SetSize(42, 42)
     badge2:SetPoint("TOPLEFT", EDGE + 8, -EDGE - 4)
@@ -1402,14 +1391,6 @@ local function Build()
     PixelFont(ui.level, 20)
     ui.level:SetPoint("CENTER", badge, "CENTER", 0, 0)
     ui.level:SetTextColor(1, 0.86, 0.35)
-    -- progress to the next level: a thin bar under the badge row, no numbers
-    ui.segs = {}
-    for i = 1, 20 do
-        local sg = win:CreateTexture(nil, "ARTWORK")
-        sg:SetSize(6, 4)
-        sg:SetPoint("TOPLEFT", win, "TOPLEFT", EDGE + 8 + (i - 1) * 7, -HEAD - EDGE + 9)
-        ui.segs[i] = sg
-    end
 
     local close = CreateFrame("Button", nil, win, "UIPanelCloseButton")
     close:SetPoint("TOPRIGHT", -2, -2)
