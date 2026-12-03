@@ -36,7 +36,7 @@ local DEFAULTS = {
     flash = true,           -- panel flashes red when a new Horde player shows up
     pop = true,             -- number pops when the count goes up
     fadeIn = true,          -- new rows slide and fade in
-    recentTime = 60,        -- seconds a player who left stays at the bottom ("Recently seen"), dimmed (0 = off)
+    recentTime = 30,        -- seconds a player who left stays at the bottom ("Recently seen"), dimmed (0 = off)
     lowPulse = true,        -- rows pulse when that enemy is under 25% health
     share = true,           -- send my sightings to group HordeSense users
     showShared = true,      -- show sightings from group HordeSense users
@@ -2021,6 +2021,10 @@ HS:SetScript("OnEvent", function(_, event, arg1, ...)
         if type(db.blacklist) ~= "table" then db.blacklist = {} end
         if type(db.history) ~= "table" then db.history = {} end
         db.gyChat, db.gyQuiet, db.gyButton = nil, nil, nil   -- removed graveyard options
+        if not db.recent30 then   -- one-time: the old 60 s default becomes the new 30 s
+            if db.recentTime == 60 then db.recentTime = 30 end
+            db.recent30 = true
+        end
         if not db.simpleUI then   -- one-time switch to the simpler defaults
             db.chat = false
             db.simpleUI = true
@@ -3165,7 +3169,7 @@ Dropdown("Recently seen", {
         { 0, "Off" }, { 15, "15 seconds" }, { 30, "30 seconds" }, { 60, "1 minute" },
         { 120, "2 minutes" }, { 300, "5 minutes" },
     },
-    function() return db and (db.recentTime or 60) end,
+    function() return db and (db.recentTime or 30) end,
     function(v) if db then db.recentTime = v; UpdateBar() end end)
 
 -- Animations: two columns

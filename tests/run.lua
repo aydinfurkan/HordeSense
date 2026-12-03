@@ -38,14 +38,15 @@ STUB_UNITS.target = nil
 STUB_UNITS.nameplate1 = nil
 onEvent(HS, "NAME_PLATE_UNIT_REMOVED", "nameplate1")
 -- Gorzak and Urk left: dimmed "Recently seen" rows at the bottom, gone after recentTime
-assert(HordeSenseDB.recentTime == 60)
+assert(HordeSenseDB.recentTime == 30)
 advance(1) HS._scripts.OnUpdate(HS, 0.2)
 assert(HS.recentShown == 2 and HS.recentLabel:IsShown(), "recent rows " .. tostring(HS.recentShown))
-advance(30) HS._scripts.OnUpdate(HS, 0.2)
+advance(15) HS._scripts.OnUpdate(HS, 0.2)
 assert(HS.recentShown == 2)
-advance(31) HS._scripts.OnUpdate(HS, 0.2)
+advance(16) HS._scripts.OnUpdate(HS, 0.2)
 assert(HS.recentShown == 0 and not HS.recentLabel:IsShown(), "recent row expired")
 print("RECENT OK")
+advance(30)   -- keep the later timings as they were with the old 60 s
 advance(8) runTimers(GetTime())
 HS.OnAddonMessage("HordeSense", "1;Horde;1413;0.5;0.5;Urk;60:80:R", "PARTY", "Bob-Realm")
 advance(0.6) runTimers(GetTime())
