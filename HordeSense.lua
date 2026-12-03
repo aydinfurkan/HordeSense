@@ -256,19 +256,17 @@ local function RemoteNames()
     return count
 end
 
--- Group sightings that count in the main number: alive (not shared
--- as dead) and not already in my own count. Those with a known level are
--- also added to the list the number's colour is picked from.
 -- A sound when my party spots a Horde player I don't see myself: once per
 -- player per memory time, one sound per batch. Off, party sightings make
 -- no sound at all (the KOS banner for one still shows, silently).
 HS.partyHeard = {}
 function HS.PartySoundTick()
-    if not db or not HS.On() or not next(remote) then return end
+    if not db or not db.showShared or not HS.On() or not next(remote) then return end
     local now, fresh, mine = GetTime(), 0, MyNames()
     for _, r in ipairs(RemoteList()) do
         for _, nm in ipairs(r.names) do
-            if not mine[nm] then
+            local st = r.stats and r.stats[nm]
+            if not mine[nm] and not (st and st.hp == 0) then
                 local last = HS.partyHeard[nm]
                 if not last or now - last > db.memory then fresh = fresh + 1 end
                 HS.partyHeard[nm] = now
@@ -283,6 +281,9 @@ function HS.PartySoundTick()
 end
 C_Timer.NewTicker(0.5, function() Safe("party sound", HS.PartySoundTick) end)
 
+-- Group sightings that count in the main number: alive (not shared
+-- as dead) and not already in my own count. Those with a known level are
+-- also added to the list the number's colour is picked from.
 function HS.AddShared(list)
     if not db or not db.showShared or not next(remote) then return 0 end
     local alive, mine = 0, MyNames()
@@ -811,6 +812,12 @@ function HS.RecentSecs() return (db and tonumber(db.recentTime)) or 0 end
 HS.RECENT_ALPHA = 0.55
 HS.RECENT_MAX = 10   -- at most this many recently seen rows (newest first)
 HS.RECENT_HDR = 16   -- height of the "Recently seen" heading
+-- rows shown last update, or recently seen ones: the list still has
+-- something to draw (or to move to recently seen) even with nobody near
+function HS.ListPending()
+    return next(leaving) or next(shownBefore) or (HS.sharedBefore and next(HS.sharedBefore))
+end
+function HS.ByLeftAt(a, b) return a.t > b.t end
 
 local function Lv(p) local l = p.details and p.details.level return (Usable(l) and l > 0) and l or 999 end
 local function AliveThenHighest(a, b)
@@ -973,12 +980,15 @@ local function LayoutRoster(list)
     for name, l in pairs(leaving) do
         if used[name] then leaving[name] = nil else recent[#recent + 1] = l end
     end
-    table.sort(recent, function(a, b) return a.t > b.t end)
+    table.sort(recent, HS.ByLeftAt)
     for i = 1, math.min(#recent, HS.RECENT_MAX) do
-        local q = {}
-        for k, v in pairs(recent[i].p) do q[k] = v end
-        q.unit, q.leavingAt = nil, recent[i].t
-        extra[#extra + 1] = q
+        local l = recent[i]
+        if not l.row then
+            l.row = {}
+            for k, v in pairs(l.p) do l.row[k] = v end
+            l.row.unit, l.row.leavingAt = nil, l.t
+        end
+        extra[#extra + 1] = l.row
     end
     local hdr = (#extra >= firstRecent) and HS.RECENT_HDR or 0
     HS.recentShown = #extra - firstRecent + 1
@@ -1101,14 +1111,13 @@ local function UpdateBar()
 
     for i = 1, #items do items[i]:Hide() end
     -- (the old "count and levels" chips are no longer used)
-    if kind ~= 3 or (total == 0 and far == 0 and not next(leaving) and not next(shownBefore)
-        and not next(HS.sharedBefore or leaving)) then
+    if kind ~= 3 or (total == 0 and far == 0 and not HS.ListPending()) then
         for i = 1, #rows do rows[i]:Hide() end
         HideClickRows()
     end
     if kind == 3 then barW = math.max(barW, ROW_W + 12) end
     local listH = 0
-    if kind > 1 and (total > 0 or far > 0 or next(leaving) or next(shownBefore) or next(HS.sharedBefore or leaving)) then
+    if kind > 1 and (total > 0 or far > 0 or HS.ListPending()) then
         local w, h, count
         if kind == 2 then w, h = LayoutLevels(list) else w, h, count = LayoutRoster(list) end
         w = math.max(w, barW)
@@ -1262,8 +1271,7 @@ HS:SetScript("OnUpdate", function(_, elapsed)
     acc = 0
     -- Nobody near, nothing shared and nothing fading out: once the bar
     -- shows that, there is nothing to redraw until something changes.
-    if db and not next(seen) and not next(remote) and not next(leaving) and not next(shownBefore)
-        and not next(HS.sharedBefore or leaving)
+    if db and not next(seen) and not next(remote) and not HS.ListPending()
         and HS.eyeShown == ((db.targetEye and HS.targetedCount) or 0) then
         local on = HS.On() and (db.hideEmpty and 2 or 1) or 0
         if idleDrawn and idleParty == partyRowsShown and idleOn == on and idleFaction == db.faction then
