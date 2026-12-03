@@ -134,3 +134,47 @@ slash("test history") assert(#HordeSenseDB.history == math.min(1000, hn + 70))
 slash("test history")
 for _, h in ipairs(HordeSenseDB.history) do assert(not h.test) end
 print("TEST DATA OK")
+-- death recap: enemy players' hits from the combat log, shown on death
+assert(HordeSenseDB.deathRecap == true)
+local CL
+function CombatLogGetCurrentEventInfo() return unpack(CL, 1, 16) end
+local dr = HS.deathFrame
+local function DR_EVENTS(_, e) HS.deathEvents._scripts.OnEvent(HS.deathEvents, e) end
+local DR_ROWS = HS.deathRows
+local function cl(...) CL = { ... } DR_EVENTS(dr, "COMBAT_LOG_EVENT_UNFILTERED") end
+local ENEMY, PETF, MOB = 0x548, 0x1148, 0xa48
+cl(1, "SWING_DAMAGE", false, "gA", "Gorzak", ENEMY, 0, "me", "Me", 0x511, 0, 300, -1)
+cl(1, "SPELL_DAMAGE", false, "gB", "Zul", ENEMY, 0, "me", "Me", 0x511, 0, 403, "Lightning Bolt", 8, 500, -1)
+cl(1, "SWING_DAMAGE", false, "pW", "Wolf", PETF, 0, "me", "Me", 0x511, 0, 100, -1)
+cl(1, "SWING_DAMAGE", false, "m1", "Kobold", MOB, 0, "me", "Me", 0x511, 0, 999, -1)   -- a mob: ignored
+cl(1, "SPELL_DAMAGE", false, "gA", "Gorzak", ENEMY, 0, "them", "Them", 0x548, 0, 1, "Eviscerate", 1, 999, -1) -- not me
+advance(1)
+cl(1, "SPELL_DAMAGE", false, "gA", "Gorzak", ENEMY, 0, "me", "Me", 0x511, 0, 2098, "Eviscerate", 1, 900, 120)
+local d = HS.BuildDeathRecap()
+assert(d and d.killer == "Gorzak" and d.spell == "Eviscerate" and d.total == 1800, d and d.total)
+assert(#d.enemies == 3 and d.enemies[1].name == "Gorzak" and d.enemies[1].damage == 1200 and d.enemies[3].pet)
+DR_EVENTS(dr, "PLAYER_DEAD")
+assert(dr:IsShown() and HordeSenseDB.lastDeath.killer == "Gorzak")
+POPUPS = {}
+DR_ROWS[1].btn._scripts.OnClick(DR_ROWS[1].btn)
+assert(POPUPS[1].which == "HORDESENSE_BL_NOTE" and POPUPS[1].data == "Gorzak" and HS.blHint:find("killed me in The Barrens"))
+assert(not DR_ROWS[3].btn:IsShown(), "no button for a pet")
+-- ghost: stays; alive: hides
+UnitIsDeadOrGhost = function() return true end
+DR_EVENTS(dr, "PLAYER_ALIVE") assert(dr:IsShown())
+UnitIsDeadOrGhost = function() return false end
+DR_EVENTS(dr, "PLAYER_UNGHOST") assert(not dr:IsShown())
+-- a death with no enemy players around: no panel, hits from before were cleared
+advance(5)
+DR_EVENTS(dr, "PLAYER_DEAD") assert(not dr:IsShown())
+-- setting off: no panel
+HordeSenseDB.deathRecap = false
+cl(1, "SWING_DAMAGE", false, "gA", "Gorzak", ENEMY, 0, "me", "Me", 0x511, 0, 300, 5)
+DR_EVENTS(dr, "PLAYER_DEAD") assert(not dr:IsShown())
+HordeSenseDB.deathRecap = true
+slash("test death") assert(dr:IsShown())
+-- hits older than a minute don't count
+cl(1, "SWING_DAMAGE", false, "gA", "Gorzak", ENEMY, 0, "me", "Me", 0x511, 0, 300, -1)
+advance(61)
+assert(HS.BuildDeathRecap() == nil)
+print("DEATH RECAP OK")

@@ -42,6 +42,10 @@ Keep a list of Horde players you never want to miss:
 - **Blacklist page:** Options > AddOns > HordeSense > Blacklist lists every player with your note, when you last saw them (and where) and how many times. Edit notes, remove players or clear the list there. The list is saved per account, so all your characters share it.
 - **Your group:** when a party or raid member running HordeSense spots a player on your blacklist, you get the KOS warning too ("spotted by ..."). "Send my list to group" (or `/hs bl send`) offers your list to your party/raid; each member gets a popup and chooses to accept or ignore it. Accepting adds the players they don't have yet and keeps their own notes. Nothing goes to your guild or public channels.
 
+## Who killed me
+
+When enemy players kill you, a small panel opens while you are dead or a ghost: "Killed by Gorzak", the spell and hit that finished you, the zone and time, and a row for each enemy player (and pet) who hit you in the last minute with their level, class and how much damage they did. Each player row has a Blacklist button that opens the note box with "killed me in <zone>, <date>" filled in. The panel closes when you are alive again, or with its X, and you can drag it. Turn it off with "Show who killed me when I die" in the options; the Test button there (or `/hs test death`) shows a sample.
+
 ## History
 
 Options > AddOns > HordeSense > History (or `/hs history`) lists every Horde player you met, newest first: when, where, their level and class. Meeting the same player again after a minute away is a new line. The last 1,000 are kept, 50 per page (Previous/Next), and shared by all your characters. Blacklisted players have a red skull, and each line has a button to add that player to your blacklist (or remove them). "Clear history" empties it without touching the blacklist.
@@ -61,6 +65,7 @@ Open Options > AddOns > HordeSense (or `/hs config`, or right-click the counter)
 - `/hs test party` shows a fake group sighting
 - `/hs test targeted` shows a fake "targeted by" banner and eye
 - `/hs test kos` shows a fake KOS banner
+- `/hs test death` shows a sample "who killed me" panel
 - `/hs test blacklist` and `/hs test history` add sample players to those pages (run again to remove them)
 - `/hs history` opens the history page
 - `/hs bl` opens the blacklist page; `/hs bl add [Name] [note]`, `/hs bl remove [Name]`, `/hs bl list`, `/hs bl send`, `/hs bl clear`

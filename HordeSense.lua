@@ -46,6 +46,7 @@ local DEFAULTS = {
     kosSoundId = 8459,      -- sound for that banner: PvP queue pop (0 = none)
     partyAlert = true,      -- sound when my party spots a new Horde player (off: party sightings are silent, KOS too)
     partyAlertSoundId = 6674,    -- sound for that: bell toll (0 = none)
+    deathRecap = true,      -- when enemy players kill me: show who, with blacklist buttons, while dead
 }
 
 local db
@@ -2371,6 +2372,7 @@ function HS.InitBlacklist()
     local function Changed()
         if HS.BLRefresh then HS.BLRefresh() end
         if HS.HistRefresh then HS.HistRefresh() end
+        if HS.DRRefresh then HS.DRRefresh() end
     end
 
     function HS.BLAdd(name, note, quiet)
@@ -2435,7 +2437,9 @@ function HS.InitBlacklist()
         OnShow = function(self, data)
             local eb = EditBoxOf(self)
             local e = db.blacklist[DataOf(self, data) or ""]
-            if eb then eb:SetText(e and e.note or "") eb:HighlightText() eb:SetFocus() end
+            local hint = HS.blHint
+            HS.blHint = nil
+            if eb then eb:SetText(e and e.note or hint or "") eb:HighlightText() eb:SetFocus() end
         end,
         OnAccept = function(self, data)
             local eb = EditBoxOf(self)
@@ -2480,9 +2484,11 @@ function HS.InitBlacklist()
         timeout = 60, whileDead = true, hideOnEscape = true, preferredIndex = 3,
     }
 
-    function HS.BLAskNote(name)
+    -- hint: a note to start with when they aren't on the list yet
+    function HS.BLAskNote(name, hint)
         name = HS.BLNorm(name)
         if not name then return end
+        HS.blHint = hint
         StaticPopup_Show("HORDESENSE_BL_NOTE", name, nil, name)
     end
     function HS.BLAskRemove(name)
@@ -3105,6 +3111,11 @@ Y = Y - 30
 
 -- Blacklist and history: their own pages
 Header("Blacklist and history")
+AddCheck("deathRecap", "Show who killed me when I die", function(v)
+    db.deathRecap = v
+    if not v and HS.deathFrame then HS.deathFrame:Hide() end
+end)
+Button("Test", 70, subtitle, 380, Y + 24, function() if HS.RunDeathTest then HS.RunDeathTest() end end)
 Button("Open blacklist", 160, subtitle, 0, Y - 2, function() if HS.OpenBlacklist then HS.OpenBlacklist() end end)
 Button("Open history", 160, subtitle, 170, Y - 2, function() if HS.OpenHistory then HS.OpenHistory() end end)
 Y = Y - 30
@@ -3594,6 +3605,354 @@ function HS.InitHistory()
 end
 HS.InitHistory()
 
+----------------------------------------------------------------------
+-- Death recap: when an enemy player helped kill you, a small panel shows
+-- who did it (name, level, class, how much damage each did) while you are
+-- dead or a ghost, with a button to put them on the blacklist. The damage
+-- comes from the combat log: every hit an enemy player (or their pet) put
+-- on you in the last minute before you died.
+-- Wrapped in a function: the main chunk is at Lua's 200-local limit.
+----------------------------------------------------------------------
+function HS.InitDeathRecap()
+    local WINDOW = 60      -- seconds of damage before death that count
+    local MAX_HITS = 300
+    local MAX_ROWS = 5
+    local W = 310
+    local band = bit and bit.band or function(a, b) return a % (b + b) >= b and b or 0 end
+    local HOSTILE = COMBATLOG_OBJECT_REACTION_HOSTILE or 0x40
+    local PLAYER = COMBATLOG_OBJECT_TYPE_PLAYER or 0x400
+    local PET = (COMBATLOG_OBJECT_TYPE_PET or 0x1000)
+    local GUARDIAN = (COMBATLOG_OBJECT_TYPE_GUARDIAN or 0x2000)
+    local BY_PLAYER = COMBATLOG_OBJECT_CONTROL_PLAYER or 0x100
+    local SPELLISH = { SPELL_DAMAGE = true, SPELL_PERIODIC_DAMAGE = true, RANGE_DAMAGE = true,
+        DAMAGE_SHIELD = true, DAMAGE_SPLIT = true }
+
+    local hits = {}        -- { t, guid, name, pet, amount, overkill, spell }
+    local info = {}        -- guid -> { level, classTag, class }, filled while they hit you
+    local myGUID
+
+    -- level and class of an enemy: from HordeSense's own sightings, a unit
+    -- we can see right now, the game's player cache, or the history
+    local UNITS = { "target", "mouseover", "focus", "targettarget" }
+    local function Learn(guid, name)
+        local i = info[guid]
+        if not i then i = {} info[guid] = i end
+        local e = seen[guid]
+        local d = e and e.details
+        if d then
+            if Usable(d.level) and d.level ~= 0 then i.level = d.level end
+            i.classTag = i.classTag or d.classTag
+            i.class = i.class or d.class
+        end
+        if not i.level then
+            for tok, g in pairs(HS.plateOwner) do
+                if g == guid then i.level = UnitLevel(tok) break end
+            end
+        end
+        if not i.level then
+            for _, u in ipairs(UNITS) do
+                local ok, g = pcall(UnitGUID, u)
+                if ok and g == guid then i.level = UnitLevel(u) break end
+            end
+        end
+        if not i.classTag and GetPlayerInfoByGUID then
+            local ok, cls, tag = pcall(GetPlayerInfoByGUID, guid)
+            if ok and Usable(tag) and tag ~= "" then i.class, i.classTag = cls, tag end
+        end
+        if (not i.level or not i.classTag) and db.history then
+            local list = db.history
+            for k = #list, math.max(1, #list - 200), -1 do
+                local h = list[k]
+                if h.name == name and not h.test then
+                    i.level = i.level or h.level
+                    i.classTag = i.classTag or h.classTag
+                    i.class = i.class or h.class
+                    break
+                end
+            end
+        end
+        if i.level and not (Usable(i.level) and i.level ~= 0) then i.level = nil end
+    end
+
+    local function OnCombatLog()
+        local _, sub, _, sGUID, sName, sFlags, _, dGUID, _, _, _, a12, a13, _, a15, a16 = CombatLogGetCurrentEventInfo()
+        myGUID = myGUID or UnitGUID("player")
+        if dGUID ~= myGUID or not Usable(sFlags) or not sGUID or not sName then return end
+        if band(sFlags, HOSTILE) == 0 then return end
+        local isPlayer = band(sFlags, PLAYER) ~= 0
+        local isPet = not isPlayer and band(sFlags, BY_PLAYER) ~= 0
+            and (band(sFlags, PET) ~= 0 or band(sFlags, GUARDIAN) ~= 0)
+        if not isPlayer and not isPet then return end
+        local amount, overkill, spell
+        if sub == "SWING_DAMAGE" then
+            amount, overkill, spell = a12, a13, "Melee"
+        elseif SPELLISH[sub] then
+            amount, overkill, spell = a15, a16, a13
+        else
+            return
+        end
+        if not Usable(amount) or type(amount) ~= "number" or amount <= 0 then return end
+        local now = GetTime()
+        hits[#hits + 1] = { t = now, guid = sGUID, name = sName, pet = isPet or nil, amount = amount,
+            overkill = (Usable(overkill) and type(overkill) == "number" and overkill > 0) and overkill or nil,
+            spell = Usable(spell) and spell or nil }
+        if isPlayer then Learn(sGUID, sName) end
+        -- forget old hits
+        local cut = now - WINDOW
+        if #hits > MAX_HITS or hits[1].t < cut then
+            local kept = {}
+            for _, h in ipairs(hits) do if h.t >= cut then kept[#kept + 1] = h end end
+            if #kept > MAX_HITS then for k = 1, #kept - MAX_HITS do table.remove(kept, 1) end end
+            hits = kept
+        end
+    end
+
+    -- the recap of the hits in the last WINDOW seconds, or nil
+    function HS.BuildDeathRecap(now)
+        now = now or GetTime()
+        local byGuid, list, total, kb, last = {}, {}, 0, nil, nil
+        for _, h in ipairs(hits) do
+            if h.t >= now - WINDOW and h.t <= now + 1 then
+                local e = byGuid[h.guid]
+                if not e then
+                    local i = info[h.guid] or {}
+                    e = { name = h.name, pet = h.pet, damage = 0, level = i.level, classTag = i.classTag, class = i.class }
+                    byGuid[h.guid] = e
+                    list[#list + 1] = e
+                end
+                e.damage = e.damage + h.amount
+                total = total + h.amount
+                if h.overkill then kb = h end
+                last = h
+            end
+        end
+        if #list == 0 then return nil end
+        -- no overkill hit: count the last hit if it landed right before death
+        if not kb and last and now - last.t <= 2 then kb = last end
+        table.sort(list, function(a, b) return a.damage > b.damage end)
+        local zone = GetZoneText and GetZoneText()
+        return {
+            t = time(), zone = (Usable(zone) and zone ~= "") and zone or nil, total = total, enemies = list,
+            killer = kb and kb.name, killerPet = kb and kb.pet, spell = kb and kb.spell, blow = kb and kb.amount,
+        }
+    end
+
+    ------------------------------------------------------------------
+    -- The panel
+    ------------------------------------------------------------------
+    local f = CreateFrame("Frame", "HordeSenseDeathRecap", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    HS.deathFrame = f
+    f:SetSize(W, 100)
+    f:SetFrameStrata("HIGH")   -- under popups such as the blacklist note box
+    f:SetClampedToScreen(true)
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:Hide()
+    if f.SetBackdrop then
+        f:SetBackdrop({ bgFile = ROUND.bgFile, edgeFile = ROUND.edgeFile, edgeSize = 12, insets = ROUND.insets })
+        f:SetBackdropColor(0.07, 0.06, 0.07, 0.94)
+        f:SetBackdropBorderColor(0.55, 0.12, 0.1, 1)
+    end
+    local function Place()
+        f:ClearAllPoints()
+        local p = db and db.deathPoint
+        if p then f:SetPoint(p[1], UIParent, p[2], p[3], p[4])
+        else f:SetPoint("CENTER", UIParent, "CENTER", 0, -180) end   -- clear of the release popup
+    end
+    f:SetScript("OnDragStart", function(self) if not (db and db.locked) then self:StartMoving() end end)
+    f:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        local p, _, rp, x, y = self:GetPoint()
+        if p then db.deathPoint = { p, rp, x, y } end
+    end)
+
+    local skull = f:CreateTexture(nil, "ARTWORK")
+    skull:SetSize(18, 18)
+    skull:SetPoint("TOPLEFT", 10, -10)
+    skull:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcon_8")
+    local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    title:SetPoint("LEFT", skull, "RIGHT", 6, 0)
+    title:SetPoint("RIGHT", f, "RIGHT", -30, 0)
+    title:SetJustifyH("LEFT")
+    title:SetWordWrap(false)
+    local sub = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    sub:SetPoint("TOPLEFT", skull, "BOTTOMLEFT", 0, -5)
+    sub:SetPoint("RIGHT", f, "RIGHT", -10, 0)
+    sub:SetJustifyH("LEFT")
+    sub:SetWordWrap(false)
+    sub:SetTextColor(0.7, 0.7, 0.7)
+    local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+    close:SetPoint("TOPRIGHT", 2, 2)
+    close:SetScript("OnClick", function() f:Hide() end)
+    local foot = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    foot:SetPoint("BOTTOMLEFT", 10, 8)
+    foot:SetPoint("BOTTOMRIGHT", -10, 8)
+    foot:SetJustifyH("LEFT")
+
+    local function Num(n)
+        n = math.floor(n + 0.5)
+        if BreakUpLargeNumbers then
+            local ok, s = pcall(BreakUpLargeNumbers, n)
+            if ok and s then return s end
+        end
+        local s = tostring(n)
+        while true do
+            local r, k = s:gsub("^(-?%d+)(%d%d%d)", "%1,%2")
+            s = r
+            if k == 0 then return s end
+        end
+    end
+
+    local rows = {}
+    HS.deathRows = rows
+    local function Row(i)
+        local r = rows[i]
+        if r then return r end
+        r = CreateFrame("Frame", nil, f)
+        r:SetSize(W - 20, 22)
+        r:SetPoint("TOPLEFT", 10, -50 - (i - 1) * 24)
+        r.back = r:CreateTexture(nil, "BACKGROUND")
+        r.back:SetAllPoints()
+        r.back:SetColorTexture(1, 1, 1, 0.04)
+        r.fill = r:CreateTexture(nil, "BORDER")
+        r.fill:SetPoint("TOPLEFT")
+        r.fill:SetPoint("BOTTOMLEFT")
+        r.fill:SetColorTexture(1, 1, 1, 1)
+        r.btn = CreateFrame("Button", nil, r, "UIPanelButtonTemplate")
+        r.btn:SetSize(70, 18)
+        r.btn:SetPoint("RIGHT", -2, 0)
+        r.btn.row = r
+        r.btn:SetScript("OnClick", function(self)
+            local row = self.row
+            if row.name then HS.BLAskNote(row.name, row.hint) end
+        end)
+        r.dmg = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        r.dmg:SetPoint("RIGHT", r.btn, "LEFT", -6, 0)
+        r.dmg:SetJustifyH("RIGHT")
+        r.who = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        r.who:SetPoint("LEFT", 5, 0)
+        r.who:SetPoint("RIGHT", r.dmg, "LEFT", -4, 0)
+        r.who:SetJustifyH("LEFT")
+        r.who:SetWordWrap(false)
+        rows[i] = r
+        return r
+    end
+
+    local shown   -- the recap on screen
+    local function ColorOf(e)
+        local c = e.classTag and RAID_CLASS_COLORS and RAID_CLASS_COLORS[e.classTag]
+        return c or (e.pet and { r = 0.75, g = 0.75, b = 0.75 }) or { r = 1, g = 0.3, b = 0.25 }
+    end
+    local function Named(e)
+        local c = ColorOf(e)
+        return Hex(c.r, c.g, c.b) .. (e.name or "?") .. "|r"
+    end
+
+    local function Fill()
+        local d = shown
+        if not d then return end
+        local killer
+        for _, e in ipairs(d.enemies) do if e.name == d.killer then killer = e break end end
+        if killer then
+            title:SetText("Killed by " .. Named(killer) .. (killer.pet and " |cffaaaaaa(pet)|r" or ""))
+        else
+            title:SetText("Enemy players hit you")
+        end
+        local bits = {}
+        if killer and d.spell then bits[#bits + 1] = ("%s for %s"):format(d.spell, Num(d.blow or 0)) end
+        if d.zone then bits[#bits + 1] = d.zone end
+        bits[#bits + 1] = date("%H:%M", d.t)
+        sub:SetText(table.concat(bits, "  ·  "))
+        local n = math.min(#d.enemies, MAX_ROWS)
+        local top = d.enemies[1] and d.enemies[1].damage or 1
+        for i = 1, n do
+            local e, r = d.enemies[i], Row(i)
+            local c = ColorOf(e)
+            r.fill:SetVertexColor(c.r, c.g, c.b, 0.22)
+            r.fill:SetWidth(math.max(1, (W - 20) * e.damage / math.max(top, 1)))
+            local extra
+            if e.pet then
+                extra = "pet"
+            else
+                local lv = e.level and ((e.level > 0) and tostring(e.level) or "??")
+                extra = table.concat({ lv or "", e.class or "" }, " "):match("^%s*(.-)%s*$")
+            end
+            r.who:SetText(Named(e) .. (extra ~= "" and ("  |cffaaaaaa" .. extra .. "|r") or ""))
+            r.dmg:SetText(("%s |cffaaaaaa%d%%|r"):format(Num(e.damage), math.floor(100 * e.damage / math.max(d.total, 1) + 0.5)))
+            if e.pet then
+                r.name = nil
+                r.btn:Hide()
+            else
+                r.name = e.name
+                r.hint = ("killed me%s, %s"):format(d.zone and (" in " .. d.zone) or "", date("%b %d", d.t))
+                r.btn:SetText(HS.IsKos(e.name) and "Listed" or "Blacklist")
+                r.btn:Show()
+            end
+            r:Show()
+        end
+        for i = n + 1, #rows do rows[i]:Hide() end
+        local more = #d.enemies - n
+        foot:SetText(("Damage from enemy players in the last minute: %s%s"):format(
+            Num(d.total), more > 0 and ("  (+%d more)"):format(more) or ""))
+        f:SetHeight(50 + n * 24 + 22)
+    end
+    function HS.DRRefresh() if f:IsShown() then Fill() end end
+
+    function HS.ShowDeathRecap(d)
+        if not d then return end
+        shown = d
+        Place()
+        Fill()
+        f:Show()
+    end
+
+    -- /hs test death: a made-up recap
+    function HS.RunDeathTest()
+        local c = RAID_CLASS_COLORS
+        HS.ShowDeathRecap({
+            t = time(), zone = GetZoneText and GetZoneText() or "The Barrens", total = 3480,
+            killer = "Testgorzak", spell = "Eviscerate", blow = 1210, test = true,
+            enemies = {
+                { name = "Testgorzak", level = 60, class = "Rogue", classTag = "ROGUE", damage = 2140 },
+                { name = "Testzul", level = 58, class = "Shaman", classTag = "SHAMAN", damage = 980 },
+                { name = "Wolf", pet = true, damage = 360 },
+            },
+        })
+    end
+
+    local ev = CreateFrame("Frame")
+    HS.deathEvents = ev
+    ev:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
+    ev:RegisterEvent("PLAYER_DEAD")
+    ev:RegisterEvent("PLAYER_ALIVE")
+    ev:RegisterEvent("PLAYER_UNGHOST")
+    ev:RegisterEvent("PLAYER_ENTERING_WORLD")
+    ev:SetScript("OnEvent", function(_, event)
+        if not db then return end
+        if event == "COMBAT_LOG_EVENT_UNFILTERED" then
+            if CombatLogGetCurrentEventInfo then Safe("death recap", OnCombatLog) end
+        elseif event == "PLAYER_DEAD" then
+            local d = HS.BuildDeathRecap()
+            wipe(hits)
+            if d then db.lastDeath = d end
+            if d and db.deathRecap and HS.On() then HS.ShowDeathRecap(d) end
+        elseif event == "PLAYER_ENTERING_WORLD" then
+            -- after a /reload or relog while still dead: show it again
+            local d = db.lastDeath
+            if UnitIsDeadOrGhost("player") and d and db.deathRecap and HS.On() and time() - (d.t or 0) < 900 then
+                HS.ShowDeathRecap(d)
+            elseif not UnitIsDeadOrGhost("player") then
+                f:Hide()
+            end
+        elseif not UnitIsDeadOrGhost("player") then
+            -- PLAYER_ALIVE also fires on release, when you are a ghost
+            f:Hide()
+        end
+    end)
+end
+HS.InitDeathRecap()
+
 
 ----------------------------------------------------------------------
 -- Test data for the Blacklist and History pages (/hs test blacklist,
@@ -3689,6 +4048,8 @@ SlashCmdList.HORDESENSE = function(msg)
         HS.BLTestToggle()
     elseif cmd == "test" and arg == "history" then
         HS.HistTestToggle()
+    elseif cmd == "test" and arg == "death" then
+        HS.RunDeathTest()
     elseif cmd == "test" then
         RunTest()
     elseif cmd == "debug" then
@@ -3701,7 +4062,7 @@ SlashCmdList.HORDESENSE = function(msg)
     elseif cmd == "config" or cmd == "options" then
         OpenSettings()
     else
-        Print("/hs on | off | sound | chat | test | test party | test targeted | test kos | test blacklist | test history | history | config | debug | faction horde or alliance")
+        Print("/hs on | off | sound | chat | test | test party | test targeted | test kos | test blacklist | test history | test death | history | config | debug | faction horde or alliance")
         Print("blacklist: /hs bl | bl add [Name] [note] | bl remove [Name] | bl list | bl send | bl clear")
         Print(("status: %s, sound %s, counting %s"):format(
             db.enabled and "on" or "off", db.sound and "on" or "off", db.faction))
