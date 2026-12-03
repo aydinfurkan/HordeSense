@@ -44,6 +44,8 @@ local DEFAULTS = {
     hideInstance = true,    -- pause HordeSense (counter, list, alerts) in dungeons and raids
     kosAlert = true,        -- KOS banner + sound when a blacklisted player is near
     kosSoundId = 8459,      -- sound for that banner: PvP queue pop (0 = none)
+    partySound = false,     -- sound when my party spots a new Horde player (off: party sightings are silent, KOS too)
+    partySoundId = 3175,    -- sound for that: map ping (0 = none)
 }
 
 local db
@@ -257,6 +259,30 @@ end
 -- Group sightings that count in the main number: alive (not shared
 -- as dead) and not already in my own count. Those with a known level are
 -- also added to the list the number's colour is picked from.
+-- A sound when my party spots a Horde player I don't see myself: once per
+-- player per memory time, one sound per batch. Off, party sightings make
+-- no sound at all (the KOS banner for one still shows, silently).
+HS.partyHeard = {}
+function HS.PartySoundTick()
+    if not db or not HS.On() or not next(remote) then return end
+    local now, fresh, mine = GetTime(), 0, MyNames()
+    for _, r in ipairs(RemoteList()) do
+        for _, nm in ipairs(r.names) do
+            if not mine[nm] then
+                local last = HS.partyHeard[nm]
+                if not last or now - last > db.memory then fresh = fresh + 1 end
+                HS.partyHeard[nm] = now
+            end
+        end
+    end
+    for nm, t in pairs(HS.partyHeard) do
+        if now - t > db.memory then HS.partyHeard[nm] = nil end
+    end
+    local id = db.partySoundId or 3175
+    if fresh > 0 and db.partySound and id ~= 0 then PlaySound(id, "Master") end
+end
+C_Timer.NewTicker(0.5, function() Safe("party sound", HS.PartySoundTick) end)
+
 function HS.AddShared(list)
     if not db or not db.showShared or not next(remote) then return 0 end
     local alive, mine = 0, MyNames()
@@ -2570,7 +2596,8 @@ function HS.InitBlacklist()
         banner:SetAlpha(0)
         banner:Show()
         local id = db.kosSoundId or 8459
-        if id ~= 0 then PlaySound(id, "Master") end
+        -- spotted by my party: silent unless party sightings have sound on
+        if id ~= 0 and (not hit.sender or db.partySound) then PlaySound(id, "Master") end
     end
 
     -- a chat line for each, since the banner shows only the first
@@ -3046,6 +3073,7 @@ end
 HS.AlertRow("sound", "New Horde player nearby", "soundId", 8959, function() RunTest() end)
 HS.AlertRow("targetBanner", "A Horde player targets me", "targetSoundId", 8959, function() HS.RunTargetedTest() end)
 HS.AlertRow("kosAlert", "Blacklisted player nearby", "kosSoundId", 8459, function() HS.RunKosTest() end)
+HS.AlertRow("partySound", "Party spots a Horde player", "partySoundId", 3175, function() HS.RunSharedTest() end)
 AddCheck("targetEye", "Show an eye on players targeting me", function(v)
     db.targetEye = v
     UpdateBar()

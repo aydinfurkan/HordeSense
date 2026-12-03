@@ -57,6 +57,21 @@ assert(HS.recentShown == 1, "shared row recent " .. tostring(HS.recentShown))
 advance(61) HS._scripts.OnUpdate(HS, 0.2)
 assert(HS.recentShown == 0, "shared recent expired")
 print("SHARED RECENT OK")
+-- party sightings are silent by default, and play the party sound when on
+assert(HordeSenseDB.partySound == false)
+local played = {}
+local oldPlay = PlaySound
+PlaySound = function(id) played[#played + 1] = id end
+HS.OnAddonMessage("HordeSense", "1;Horde;1413;0.5;0.5;Zug;60:80:R", "PARTY", "Bob-Realm")
+HS.PartySoundTick()
+assert(#played == 0, "muted")
+HordeSenseDB.partySound = true
+HS.OnAddonMessage("HordeSense", "1;Horde;1413;0.5;0.5;Zug,Mok;60:80:R,60:80:W", "PARTY", "Bob-Realm")
+HS.PartySoundTick() HS.PartySoundTick()
+assert(#played == 1 and played[1] == 3175, "one party sound " .. #played)
+PlaySound = oldPlay
+HordeSenseDB.partySound = false
+print("PARTY SOUND OK")
 -- send my list
 SENT = {}
 for i = 1, 30 do HordeSenseDB.blacklist["Name" .. string.char(96 + (i % 26) + 1) .. i] = { note = string.rep("x", 90), added = 1, last = 0, count = 0 } end

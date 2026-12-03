@@ -28,6 +28,7 @@ Addons are allowed to read *your own* map position. So every party or raid membe
 
 - the players they see added to your counter, with a small orange "+N" saying how many of them came from your group (hover for who saw whom),
 - in the Full list box, a row for each of them with class icon, level, health bar, an orange name and a "P" tag,
+- a sound for each new party sighting only if you turn on **Party spots a Horde player** in the Alerts settings (off by default). While it is off, party sightings are silent, including the KOS banner for a blacklisted player your party spots,
 - an orange marker on the minimap at the spotter's position, which is within about 40 yards of the Horde player. Markers past the minimap's edge sit on the rim.
 
 Hover the counter to see which group members run HordeSense and are sharing with you. Sightings go to your party/raid only (not your guild), update every second when something changes, and expire after 10 seconds. Sightings from another zone are listed in the tooltip but not counted. Both sending and showing can be turned off in the settings.
